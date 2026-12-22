@@ -1,0 +1,31 @@
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Logs and local caches
+*.log
+*.tmp
+
+# ROS 2 / colcon artifacts, if a workspace is added here later
+build/
+install/
+log/
+
+# Local evidence that should not be committed blindly
+docs/journal/**/raw/
+
+# Public-repo hygiene: never commit credentials or machine-local secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+.ssh/
+credentials.json
+*.kubeconfig

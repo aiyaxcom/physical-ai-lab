@@ -1,0 +1,226 @@
+# LEAP ROS 2 小车：每日 bring-up 与安全测试
+
+> 适用环境：Windows + WSL2 `Ubuntu-24.04` + ROS 2 Jazzy + `~/microros_ws` + usbipd-win。
+>
+> 文档状态：命令来自已跑通的链路；整套“冷启动 → 零速度 → 测试 → 收尾”流程仍需按本文完整走查一次并记录。
+>
+> 相关文档：[项目状态](<../../STATUS.md>) · [故障排查](leap-ros2-troubleshooting.md) · [实验记录模板](<../templates/session-log.md>)
+
+## 开始前的安全底线
+
+- 首次测试、改固件、改控制逻辑后，**先架空车轮**。确认方向、速度、停车都正确，再落地。
+- 测试时车边准备好可以立刻操作的电源开关或急停方式，使用软质障碍物。
+- 不要用手、脚或身体阻挡小车。
+- 异常运动：**先切断小车电源**，再查 Agent、Topic、速度残留和进程。
+- 同一时间只保留一个 micro-ROS Agent 和一个可信的 `/cmd_vel` 发布源。
+- 结束测试前先发零速度，再关 Agent 和小车电源。
+
+## 核心原则：先清场，再上电测试
+
+“清场”是清掉上一次残留的**旧 Agent、旧 publisher 和旧 USB 映射**，不是清屏。
+
+> `clear` 只是清空终端显示。它不会停止小车，也不会结束正在发布 `/cmd_vel` 的进程。
+
+小车“上电就走”通常来自前一次 `/cmd_vel` 的残留速度或仍在运行的 publisher。正确的处理顺序是先处理旧进程，再建立新连接，连接后第一时间发零速度；不要用另一条运动命令去覆盖未知状态。
+
+## 0. 清场：关闭旧会话
+
+在 WSL 中检查：
+
+```bash
+pgrep -af 'micro_ros_agent|ros2 topic pub'
+```
+
+- 如果看到旧 Agent 或旧 publisher：回到原来的终端按 `Ctrl+C`，然后重新检查。
+- 找不到对应终端：用 `kill <PID>` 精确结束该进程，再检查一次。
+- 不要不加辨认地使用宽泛的 `pkill` / `killall`，以免结束其他 ROS 工具或无关进程。
+
+如果状态不清楚，或者存在多个无法辨认的旧进程，做一次**彻底重置**：
+
+1. 先切断小车电源。
+2. 在 Windows PowerShell 中执行：
+
+   ```powershell
+   wsl --shutdown
+   ```
+
+3. 从本文件第 1 步重新开始。彻底重置会结束**所有** WSL 发行版，使用前确认没有其他 WSL 任务。
+
+## 1. 打开 WSL
+
+在 Windows PowerShell 中：
+
+```powershell
+wsl -d Ubuntu-24.04
+```
+
+后面的 Linux 命令都在这个 WSL 终端中运行。先打开 WSL，再映射 USB，避免 `usbipd attach` 时 WSL 尚未运行。
+
+## 2. 映射 USB 串口
+
+先给小车接上数据和电源，使用确认过的**数据线**。然后在另一个 Windows PowerShell 中查看设备：
+
+```powershell
+usbipd list
+```
+
+找到 ESP32 / USB 串口设备对应的 `BUSID`，例如 `4-4`。每次拔插 USB 或重启 WSL 后都要重新附加：
+
+```powershell
+usbipd attach --wsl --busid <BUSID>
+```
+
+如果设备状态还不是 Shared，先在**管理员 PowerShell**中执行一次：
+
+```powershell
+usbipd bind --busid <BUSID>
+```
+
+然后重新 attach。再执行 `usbipd list`，确认状态为 Attached。
+
+> 板子亮灯不代表电脑已识别。若 Windows 看不到设备，先换一根确认能传数据的线。
+
+## 3. 确认串口
+
+回到 WSL：
+
+```bash
+ls -l /dev/ttyUSB0
+```
+
+如果实际设备是 `/dev/ttyUSB1` 或其他编号，以实际输出为准，后续命令相应替换。若 `/dev/ttyUSB0` 不存在，不要直接启动 Agent，转到[故障排查](leap-ros2-troubleshooting.md)。
+
+## 4. 启动 micro-ROS Agent
+
+在**终端 A**中：
+
+```bash
+cd ~/microros_ws
+source /opt/ros/jazzy/setup.bash
+source install/local_setup.bash
+ros2 run micro_ros_agent micro_ros_agent serial --dev /dev/ttyUSB0 -b 921600
+```
+
+等待日志中出现：
+
+- `session established`
+- `participant created`
+
+保持终端 A 运行。不要在另一个终端再启动第二个 Agent。
+
+如果一直看不到 `session established`：检查小车电源、USB attach、`/dev/ttyUSB0`、是否已有旧 Agent，以及下位机固件状态。
+
+## 5. 第一时间发零速度
+
+在**终端 B**中：
+
+```bash
+source /opt/ros/jazzy/setup.bash
+ros2 topic pub --once /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.0}, angular: {z: 0.0}}"
+```
+
+这是每次启动后的第一个 `/cmd_vel` 命令。即使车辆看起来静止，也要先发零速度，清掉可能残留的速度状态。
+
+如果命令一直等待不返回，先用 `Ctrl+C` 中断，确认 Agent 已连接、ROS 2 环境已 source，再重试。
+
+## 6. 验证 ROS 2 链路
+
+仍在终端 B：
+
+```bash
+ros2 topic list
+
+ros2 topic echo /odom --once
+
+ros2 topic hz /odom
+```
+
+检查内容：
+
+- `/cmd_vel` 和 `/odom` 是否出现（实际 Topic 列表取决于固件，不要求与这里完全一致）。
+- `/odom` 是否持续有数据，数据是否在合理范围内。
+- 有无重复节点、异常 Topic 或报错。
+
+也可以检查 `/cmd_vel` 的订阅者：
+
+```bash
+ros2 topic info /cmd_vel -v
+```
+
+## 7. 安全运动测试
+
+先确认车轮已架空，或场地安全、速度足够低且车边有停车手段。
+
+```bash
+# 再次确认零速度
+ros2 topic pub --once /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.0}, angular: {z: 0.0}}"
+
+# 给一次小速度，确认方向
+ros2 topic pub --once /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.1}, angular: {z: 0.0}}"
+
+# 马上停车
+ros2 topic pub --once /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.0}, angular: {z: 0.0}}"
+```
+
+建议把停车命令留在单独终端，或使用终端历史快速重发。首次只测低速、短时；确认停车可靠后再扩大测试范围。
+
+不要用持续循环的 `ros2 topic pub` 做首次测试。若必须使用循环发布，按 `Ctrl+C` 后仍要补发一次零速度。
+
+异常处理：
+
+- 车没有按预期停车，或出现持续运动：立即切断小车电源，再排查。
+- `/odom` 不动或跳变：先停在原地，不要继续加控制逻辑。
+- 发零速度后仍运动：优先怀疑旧 publisher 仍在运行，或通信/固件问题；先断电，再清场。
+
+## 8. 收尾
+
+1. 发零速度：
+
+   ```bash
+   ros2 topic pub --once /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.0}, angular: {z: 0.0}}"
+   ```
+
+2. 在终端 A 按 `Ctrl+C` 停止 Agent。
+3. 关闭所有速度发布终端。
+4. 关闭小车电源。
+5. 可选：在 Windows PowerShell 中断开 USB：
+
+   ```powershell
+   usbipd detach --busid <BUSID>
+   ```
+
+6. 记录本次结果（用了哪条命令、观察到了什么、有没有异常）。模板见[实验记录模板](<../templates/session-log.md>)。
+
+## 一页 Checklists
+
+**启动前**
+
+- [ ] 车轮已架空，或场地与速度安全条件已确认
+- [ ] 上次的 Agent / publisher 已清理
+- [ ] 小车 USB 使用数据线
+- [ ] WSL 已启动
+- [ ] `usbipd list` 中设备为 Attached
+- [ ] `/dev/ttyUSB0` 存在
+- [ ] Agent 已出现 `session established`
+
+**测试前**
+
+- [ ] 已发送零速度
+- [ ] `/odom` 有持续数据且合理
+- [ ] 确认没有旧的 `/cmd_vel` 发布源
+- [ ] 车边有可立即操作的断电或急停方式
+
+**收尾**
+
+- [ ] 已发送零速度
+- [ ] Agent 已停止
+- [ ] 运动终端已关闭
+- [ ] 小车已断电
+- [ ] 已记录本次结果
+
+## 待补充
+
+- 激光雷达、IMU 的启动步骤。
+- EKF、SLAM、Nav2 的启动顺序和安全检查。
+- 30 cm 障碍急停闭环的测试步骤。
+- 完整流程冷启动验证后，把结果和日期记录到 [STATUS.md](<../../STATUS.md>)。

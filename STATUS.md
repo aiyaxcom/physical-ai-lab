@@ -1,0 +1,105 @@
+# 当前状态
+
+> 最后更新：2026-12-23
+> 当前里程碑：**路径一 · M1.3 日常操作与安全基线（进行中）**
+> 下一个里程碑：**M1.4 传感器接入：激光雷达与 IMU**
+> 路线与过关标准：[ROADMAP.md](ROADMAP.md)
+
+## 一分钟结论
+
+路径一已经打通“WSL2 + ROS 2 Jazzy + micro-ROS Agent + ESP32 → `/cmd_vel` 驱动 → 零速度停车”的控制链路。小车电机、编码器、USB 串口和 micro-ROS 通信均正常。
+
+现在缺的不是更多命令，而是**把已跑通的流程固定下来、形成可重复的安全基线**；然后才进入激光雷达 / IMU、EKF、SLAM、Nav2 和 30 cm 障碍急停闭环。
+
+**当前不做**：不接 SLAM / Nav2 前先不碰它们；不提前买机械臂或独立主机；不同时调多个子系统。
+
+## 当前焦点
+
+- [x] 将学习计划整理为项目文档（README、路线图、状态、runbook、排障、环境记录）。
+- [x] 把安全启动顺序写入每日 runbook：WSL → 清理旧会话 → 映射 USB → 确认串口 → Agent → 零速度 → 测试。
+- [ ] 按[每日 runbook](docs/runbooks/leap-ros2-daily.md)从冷启动完整走查至少一次，并记录结果。
+- [ ] 盘点激光雷达和 IMU 的型号、供电、接口与 ROS 2 驱动方式。
+- [ ] 接入传感器，先验证数据稳定，再进入 EKF / SLAM。
+
+## 下一步（按顺序）
+
+1. **冷启动走查**：架空车轮，按每日 runbook 从干净会话启动，确认 Agent 连接、`/odom` 可读、零速度能停车。
+2. **补一条实验记录**：记录日期、命令、输出、问题和结论，使用[实验记录模板](docs/templates/session-log.md)。
+3. **传感器盘点**：确认激光雷达和 IMU 的型号、接口、供电、安装位置和可用的 ROS 2 包。
+4. **激光雷达接入**：先只验证 `/scan` 稳定、频率正常、数据合理。
+5. **IMU 接入**：确认 `/imu`、坐标轴方向和数据质量。
+6. **进入 M1.5**：有了可信传感器数据后，再做 EKF。
+
+## 已完成
+
+### 学习路线与硬件决策
+
+- 学习路径与阶段划分已确定：LEAP ROS 2 小车 → SO-101 + LeRobot → XLeRobot + 视觉 + VLA。
+- LEAP ROS 2 标准版套件（不带图传）已采购并完成上电验证。
+- 放弃 700 元 A8 主机；独立主机配置方向为 i5-8400 / 8500T + 16 GB + 256/512 GB SSD，主机暂缓，先用现有 Windows + WSL2。
+
+### 主机与 WSL2
+
+- WSL2 虚拟化问题已修复；`VirtualMachinePlatform` 与 `Microsoft-Windows-Subsystem-Linux` 已启用，`hypervisorlaunchtype` 为 Auto；`vmcompute` 缺失导致的 `HCS_E_SERVICE_NOT_AVAILABLE` 已解决。
+- Ubuntu 24.04.3 LTS（noble）通过离线镜像导入 WSL；Linux 用户名不写入仓库。
+
+### ROS 2 与 micro-ROS
+
+- ROS 2 Jazzy 已安装；talker/listener、`ros2 topic list/echo` 验证通过。
+- 清华 ROS 2 源已修正为 `https://mirrors.tuna.tsinghua.edu.cn/ros2/ubuntu`（路径是 `/ros2/ubuntu`）。
+- rosdep 使用北外镜像完成 update；清华 rosdep 源 404，`rosdepc` 可作为替代方案。
+- micro-ROS Agent 已在 `~/microros_ws` 源码编译成功（Ubuntu 24.04 当前官方源没有可直接安装的 `ros-jazzy-micro-ros-agent` 包）。
+- usbipd-win 已把 ESP32 串口转发进 WSL，`/dev/ttyUSB0` 可见。
+- micro-ROS Agent 已成功连接 ESP32，日志出现 `session established`、`participant created`。
+
+### 小车控制
+
+- `/cmd_vel` 可驱动小车，零速度可停车。
+- 已确认“一上电就走”是残留 `/cmd_vel` 速度导致，不是硬件随机动作。
+- USB 识别问题通过更换**数据线**解决（板子亮灯不等于电脑识别）。
+
+## 当前环境快照
+
+| 项目 | 当前信息 |
+| --- | --- |
+| 工作区 | 本仓库目录（不记录本机绝对路径） |
+| 小车 | 出云科技 LEAP ROS 2 标准版套件（不带图传） |
+| 上位机 | Windows + WSL2 |
+| WSL 发行版 | `Ubuntu-24.04` |
+| Ubuntu | 24.04.3 LTS（noble） |
+| WSL 用户 | 本地创建，不写入仓库 |
+| ROS 2 | Jazzy |
+| micro-ROS 工作空间 | `~/microros_ws` |
+| Agent 启动方式 | 源码编译，直接 `ros2 run micro_ros_agent ...` |
+| USB 转发 | usbipd-win，进入 WSL 后为 `/dev/ttyUSB0` |
+| 串口参数 | `/dev/ttyUSB0`，921600 baud |
+| 传感器 | 激光雷达、IMU 尚未接入 |
+| SLAM / Nav2 | 尚未接入 |
+| 主机 | 暂用现有 Windows + WSL2；独立主机未购买 |
+
+## 待确认的问题
+
+- 激光雷达的具体型号、接口（USB / 串口 / 其他）、供电方式和 ROS 2 驱动包是什么？
+- IMU 的具体型号、接口和 ROS 2 发布方式是什么？安装方向与坐标轴如何约定？
+- 小车实机低速测试的安全速度和最大速度是多少？从发零速度到实际停车的表现如何？
+- 激光雷达安装后，前方 30 cm 扇区如何映射到 `/scan` 的角度范围？
+- 当前 Windows 主机是否满足后续 LeRobot 训练需求？是否已有可用 GPU？
+- WSL2 在接上传感器、Agent 和导航后，是否出现资源竞争或实时性问题？用测量数据判断，不靠猜测。
+- 后续采购预算和可投入时间：SO-101 套件、LeRobot 环境、独立主机、显卡的优先级如何？
+
+## 风险与注意事项
+
+- **残留速度**：上一次 `/cmd_vel` 或一个未关闭的 publisher 都可能让车在重新上电后运动。启动后先发零速度；清场时先处理旧 publisher，再做测试。
+- **USB 映射易丢失**：拔插 USB 或重启 WSL 后必须重新 `usbipd attach`。`/dev/ttyUSB0` 不存在时不要反复启动 Agent。
+- **不要依赖 `clear`**：它只清屏，不停止进程，也不改变小车的速度。
+- **构建位置**：不要在 `/mnt/c` 下编译 ROS 工作空间；在 Linux 主目录操作。
+- **链路分层**：ESP32 负责实时反射，上位机负责 ROS 2 决策；排查时先分层，不要一上来重装环境。
+- **WSL2 实时性**：当前够用来做功能验证，但不保证硬实时；若后续导航控制抖动明显，按[路线图](ROADMAP.md)的主机触发条件决策。
+- **安全**：异常运动先切断小车电源；不要用手阻挡；测试用软质障碍并保持低速。
+
+## 更新规则
+
+- 每次实践结束：更新本文件的“当前焦点 / 下一步 / 待确认的问题”。
+- 完成一个里程碑的过关条件：同时更新 [ROADMAP.md](ROADMAP.md) 中的状态和证据链接。
+- 新验证的命令：写入[每日 runbook](docs/runbooks/leap-ros2-daily.md)。
+- 新发现的故障：写入[故障排查](docs/runbooks/leap-ros2-troubleshooting.md)。
