@@ -28,77 +28,63 @@
 > 首次测试、改动固件或控制逻辑后，**先架空车轮**。异常运动时先切断小车电源或按急停，再查软件。
 > 清场、安全测试、关机和异常流程见[每日 runbook](docs/runbooks/leap-ros2-daily.md)。
 
-### 1. 打开 WSL，并确认没有旧会话
+### 日常流程：3 个脚本
 
-在 Windows PowerShell 中：
+> 脚本已做本地/模拟验证；首次实车使用仍需按每日 runbook 完整走查一次。
 
-```powershell
-wsl -d Ubuntu-24.04
-```
+1. **Windows：接上小车 USB 数据线，映射到 WSL**
 
-在 WSL 中检查旧 Agent / 速度发布进程：
+   ```powershell
+   scripts\attach_leap_usb.bat
+   ```
 
-```bash
-pgrep -af 'micro_ros_agent|ros2 topic pub'
-```
+   也可以在资源管理器中双击。脚本会自动识别当前已连接的 CH340 / CP210x / USB Serial 设备，在需要时执行 `usbipd bind`（请求管理员权限）并完成 `usbipd attach`。多个串口同时存在时，需显式传入 BUSID：
 
-如果有残留，先回到对应终端按 `Ctrl+C`；找不到终端时，用 `kill <PID>` 精确结束。状态不清楚时，先给小车断电，再在 Windows PowerShell 执行 `wsl --shutdown`，然后从第 1 步重来。
+   ```powershell
+   scripts\attach_leap_usb.bat <BUSID>
+   ```
 
-`clear` 只会清屏，不会清除残留速度或后台进程。
+   出现“已确认: 设备已转发到默认 WSL”后再进入下一步。脚本只完成 USB 映射，不会启动 Agent。它默认转发到**默认 WSL 发行版**；当前环境是 `Ubuntu-24.04`，可用 `wsl -l -v` 确认。
 
-### 2. 映射 USB（每次拔插或重启 WSL 后）
+2. **WSL 终端 A：启动 micro-ROS Agent**
 
-另开一个 Windows PowerShell：
+   ```bash
+   cd <仓库目录>
+   bash scripts/start_agent.sh
+   ```
 
-```powershell
-usbipd list
-usbipd attach --wsl --busid <BUSID>
-```
+   在 WSL 中进入本仓库根目录（Windows 盘上的仓库可用 `/mnt/<盘符>/.../physical-ai-lab` 访问）。脚本会识别唯一的 `/dev/ttyUSB*` 或 `/dev/ttyACM*`，检查旧 Agent，加载 ROS 2 Jazzy 和 `~/microros_ws`，然后在前台启动 Agent。等待日志出现 `session established` / `participant created`。若已有旧 Agent，可加 `--replace` 让脚本结束它。
 
-如果设备还没有共享，先在管理员 PowerShell 执行一次 `usbipd bind --busid <BUSID>`。`usbipd list` 中应能看到设备状态为 Attached。
+3. **WSL 终端 B：查看状态和电量**
 
-### 3. 确认串口并启动 Agent
+   ```bash
+   bash scripts/check_leap_status.sh
+   ```
 
-在 WSL 中：
+   脚本只读显示串口、Agent、残留的 `/cmd_vel` 命令行发布进程、电池（默认 `/battery_state`）、`/odom` 速度、话题和节点。它不会发送速度命令，也不会自动停车。
 
-```bash
-ls -l /dev/ttyUSB0
-```
+4. **连接后先发零速度，再低速测试**
 
-然后在**终端 A**启动 Agent：
+   ```bash
+   source /opt/ros/jazzy/setup.bash
+   ros2 topic pub --once /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.0}, angular: {z: 0.0}}"
+   ```
 
-```bash
-cd ~/microros_ws
-source /opt/ros/jazzy/setup.bash
-source install/local_setup.bash
-ros2 run micro_ros_agent micro_ros_agent serial --dev /dev/ttyUSB0 -b 921600
-```
+   确认场地安全后，才发小速度；测试结束再发一次零速度：
 
-等待日志出现 `session established` 和 `participant created`，并保持该终端运行。
+   ```bash
+   # 确认安全后
+   ros2 topic pub --once /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.1}, angular: {z: 0.0}}"
 
-### 4. 第一时间发零速度
+   # 立刻停车
+   ros2 topic pub --once /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.0}, angular: {z: 0.0}}"
+   ```
 
-在**终端 B**：
+   脚本刻意不自动发速度，避免隐藏控制动作。小车“上电就走”通常是上一次 `/cmd_vel` 的残留速度，不要用新的运动命令去覆盖未知状态。
 
-```bash
-source /opt/ros/jazzy/setup.bash
-ros2 topic pub --once /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.0}, angular: {z: 0.0}}"
-```
+电池信息由固件发布到 `/battery_state`（`sensor_msgs/msg/BatteryState`）。状态脚本显示电量百分比、电压、电源状态和健康状态，电量不高于 20% 时给出警告。若没有数据，先确认 Agent 已连接且该话题存在；话题名不同可用 `--battery-topic <话题>` 指定。
 
-先发零速度，再测试。小车“上电就走”通常是上一次 `/cmd_vel` 的残留速度，不要用新的运动命令去覆盖它。
-
-### 5. 验证与低速测试
-
-```bash
-ros2 topic list
-ros2 topic echo /odom --once
-
-# 确认场地安全后再给一次小速度
-ros2 topic pub --once /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.1}, angular: {z: 0.0}}"
-
-# 立刻停车
-ros2 topic pub --once /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.0}, angular: {z: 0.0}}"
-```
+需要理解每个环节或脚本失败时，按[每日 runbook](docs/runbooks/leap-ros2-daily.md)执行手动流程：清场 → 开 WSL → `usbipd list/attach` → 确认串口 → 启动 Agent → 发零速度 → 测试。
 
 ## 项目地图
 
@@ -107,6 +93,10 @@ physical-ai-lab/
 ├── README.md                         # 入口与最短操作路径
 ├── ROADMAP.md                        # 三阶段路线、里程碑与过关标准
 ├── STATUS.md                         # 当前进度、环境、下一步和待确认问题
+├── scripts/
+│   ├── attach_leap_usb.bat           # Windows：映射小车 USB 到默认 WSL
+│   ├── start_agent.sh                # WSL：检查串口并启动 micro-ROS Agent
+│   └── check_leap_status.sh          # WSL：只读查看串口、Agent、话题与电池
 ├── docs/
 │   ├── runbooks/
 │   │   ├── leap-ros2-daily.md        # 小车的完整每日操作流程
@@ -125,9 +115,9 @@ physical-ai-lab/
 
 ## 维护约定
 
-1. 每次实际动手前，从[每日 runbook](docs/runbooks/leap-ros2-daily.md)开始；跑通了就把结果记到[实验记录模板](docs/templates/session-log.md)里。
+1. 每次实际动手前，先按[日常脚本](#小车启动最短路径)开始；需要理解每一步或脚本失败时，从[每日 runbook](docs/runbooks/leap-ros2-daily.md)开始。跑通了就把结果记到[实验记录模板](docs/templates/session-log.md)里。
 2. 完成一个里程碑的**过关条件**后，更新 [ROADMAP.md](ROADMAP.md) 和 [STATUS.md](STATUS.md)，并附上脱敏后的命令、日志、指标或照片等证据。
-3. 只有实际验证过的命令才写进 runbook；排障中发现的新原因写进[故障排查](docs/runbooks/leap-ros2-troubleshooting.md)，不要只留在终端历史里。
+3. 只有实际验证过的命令才写成“已验证步骤”；模拟验证或尚未实车验证的内容必须明确标注验证范围。排障中发现的新原因写进[故障排查](docs/runbooks/leap-ros2-troubleshooting.md)，不要只留在终端历史里。
 4. 不要用“感觉差不多了”作为进入下一阶段的标准；没有通过过关条件就留在当前里程碑。
 5. 提交前按下面的“公开仓库卫生”检查；不确定是否敏感的内容，默认不要进仓库。
 

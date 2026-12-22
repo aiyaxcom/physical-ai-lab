@@ -2,7 +2,7 @@
 
 > 适用环境：Windows + WSL2 `Ubuntu-24.04` + ROS 2 Jazzy + `~/microros_ws` + usbipd-win。
 >
-> 文档状态：命令来自已跑通的链路；整套“冷启动 → 零速度 → 测试 → 收尾”流程仍需按本文完整走查一次并记录。
+> 文档状态：手动命令来自已跑通链路；日常脚本已通过模拟验证，但尚未实车走查。补齐“冷启动 → 零速度 → 测试 → 收尾”后再更新本文和 STATUS。
 >
 > 相关文档：[项目状态](<../../STATUS.md>) · [故障排查](leap-ros2-troubleshooting.md) · [实验记录模板](<../templates/session-log.md>)
 
@@ -23,7 +23,53 @@
 
 小车“上电就走”通常来自前一次 `/cmd_vel` 的残留速度或仍在运行的 publisher。正确的处理顺序是先处理旧进程，再建立新连接，连接后第一时间发零速度；不要用另一条运动命令去覆盖未知状态。
 
+## 日常推荐：用脚本连接和检查
+
+> 验证范围：三个脚本已通过 `bash -n`、模拟 `usbipd` 场景和模拟 ROS 数据测试；**尚未在实车上完成整套冷启动走查**。首次实车跑通后，请把结果记录到 STATUS 和实验记录，并更新这里的验证状态。
+>
+> 脚本不会清理旧的 `/cmd_vel` publisher，也不会自动发零速度或自动停车。请先按第 0 节清场，Agent 连接后再按第 5 节发零速度。
+
+1. **Windows：映射 USB**
+
+   在仓库根目录的 PowerShell 中执行，或在资源管理器中双击：
+
+   ```powershell
+   scripts\attach_leap_usb.bat
+   ```
+
+   脚本自动识别当前已连接的 CH340 / CP210x / USB Serial 设备，需要时请求管理员权限执行 `usbipd bind`，然后执行 `usbipd attach --wsl` 到默认 WSL（本项目为 `Ubuntu-24.04`）。出现“已确认: 设备已转发到默认 WSL”后再继续。多个串口同时存在时，必须显式传入 BUSID：
+
+   ```powershell
+   scripts\attach_leap_usb.bat <BUSID>
+   ```
+
+   如果默认 WSL 不是 `Ubuntu-24.04`，按第 2 节手动指定发行版。
+
+2. **WSL 终端 A：启动 micro-ROS Agent**
+
+   在 WSL 中进入本仓库目录，然后：
+
+   ```bash
+   bash scripts/start_agent.sh
+   ```
+
+   脚本自动识别唯一的 `/dev/ttyUSB*` 或 `/dev/ttyACM*`，检查旧 Agent，加载 ROS 2 Jazzy 与 `~/microros_ws`，并在前台启动 Agent。发现旧 Agent 时会询问是否停止；非交互终端使用 `--replace`。串口不是自动识别的那个时，用 `--dev <路径>` 指定；也可用 `--baud`、`--ws` 覆盖默认值。等待日志出现 `session established` / `participant created`。
+
+3. **WSL 终端 B：只读查看状态和电池**
+
+   ```bash
+   bash scripts/check_leap_status.sh
+   ```
+
+   脚本只读显示串口、Agent、残留的 `/cmd_vel` 命令行发布进程、电池（默认 `/battery_state`）、`/odom` 速度、话题、节点和 `/cmd_vel` 订阅信息。电量显示为百分比，电压和电源/健康状态来自 `sensor_msgs/msg/BatteryState`；电量不高于 20% 时给出警告。电池话题不同可用 `--battery-topic <话题>` 指定。
+
+4. **发零速度并测试**
+
+   确认状态后，按第 5 节在另一个已加载 ROS 2 环境的终端中先发零速度，再按第 7 节做安全运动测试。
+
 ## 0. 清场：关闭旧会话
+
+> 以下 0–8 节是脚本背后的手动步骤，也是脚本失败时的排查路径。
 
 在 WSL 中检查：
 
@@ -202,6 +248,7 @@ ros2 topic pub --once /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.0}, angul
 - [ ] `usbipd list` 中设备为 Attached
 - [ ] `/dev/ttyUSB0` 存在
 - [ ] Agent 已出现 `session established`
+- [ ] 已通过状态脚本确认电池电量和电压（不显示时先排查电池话题）
 
 **测试前**
 
@@ -223,4 +270,6 @@ ros2 topic pub --once /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.0}, angul
 - 激光雷达、IMU 的启动步骤。
 - EKF、SLAM、Nav2 的启动顺序和安全检查。
 - 30 cm 障碍急停闭环的测试步骤。
-- 完整流程冷启动验证后，把结果和日期记录到 [STATUS.md](<../../STATUS.md>)。
+- 实车验证三个日常脚本（UAC bind、默认 WSL 转发、Agent 启动、状态检查和电池显示），并记录结果。
+- 确认 `/battery_state` 的实车电量、电压字段是否有效，以及刷新周期和低电量表现。
+- 完整流程（脚本或手动）冷启动验证后，把结果和日期记录到 [STATUS.md](<../../STATUS.md>) 和实验记录。

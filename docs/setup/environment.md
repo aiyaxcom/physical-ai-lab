@@ -15,8 +15,9 @@
 | WSL 用户 | 本地创建，不写入仓库 |
 | ROS 2 | Jazzy |
 | micro-ROS 工作空间 | `~/microros_ws` |
-| micro-ROS Agent | 源码编译；`ros2 run micro_ros_agent ...` 启动 |
-| 串口转发 | usbipd-win → `/dev/ttyUSB0`，921600 baud |
+| micro-ROS Agent | 日常用 `scripts/start_agent.sh`（模拟验证）；手动为源码编译后的 `ros2 run micro_ros_agent ...` |
+| 串口转发 | 日常用 `scripts/attach_leap_usb.bat`；手动为 usbipd-win → `/dev/ttyUSB0`，921600 baud |
+| 状态与电池 | `scripts/check_leap_status.sh`（只读）；电池默认 `/battery_state`，实车数据待确认 |
 | 传感器 | 激光雷达、IMU 尚未接入 |
 
 ## Windows / WSL2
@@ -70,7 +71,7 @@ wsl --install --from-file "<镜像目录>\ubuntu-24.04.wsl" --location "<安装�
 
 - Ubuntu 24.04 当时的官方源没有可直接安装的 `ros-jazzy-micro-ros-agent` 包。
 - 通过源码编译 `micro_ros_setup`，工作空间位于 `~/microros_ws`。
-- 启动方式（见[每日 runbook](<../runbooks/leap-ros2-daily.md>)）：
+- 日常启动优先用 `scripts/start_agent.sh`（自动识别串口、检查旧 Agent 并加载环境，已模拟验证但尚未实车走查）。等价的手动命令（见[每日 runbook](<../runbooks/leap-ros2-daily.md>)）：
 
   ```bash
   cd ~/microros_ws
@@ -90,6 +91,7 @@ wsl --install --from-file "<镜像目录>\ubuntu-24.04.wsl" --location "<安装�
 - 使用 usbipd-win 将 ESP32 串口转发进 WSL。
 - WSL 中设备路径为 `/dev/ttyUSB0`。
 - 必须使用数据线，充电线不行。
+- 日常运行 `scripts/attach_leap_usb.bat`，自动识别设备、需要时请求管理员 bind，并 attach 到默认 WSL；尚未实车走查。下面的手动命令用于理解流程或脚本失败时处理。
 - 每次拔插 USB 或重启 WSL 后要重新 attach：
 
   ```powershell
@@ -120,6 +122,7 @@ wsl --install --from-file "<镜像目录>\ubuntu-24.04.wsl" --location "<安装�
 - [ ] 安装 usbipd-win，绑定并 attach 小车串口
 - [ ] 验证 `/dev/ttyUSB0` 与 Agent 连接
 - [ ] 发零速度验证安全停车
+- [ ] 验证 `scripts/` 下三个日常脚本和电池显示（尚未实车走查）
 
 ## 迁移到独立 Ubuntu 主机
 
@@ -143,3 +146,4 @@ wsl --install --from-file "<镜像目录>\ubuntu-24.04.wsl" --location "<安装�
 - 激光雷达、IMU 的驱动包、版本与启动方式（尚未接入）。
 - LeRobot / GPU 环境（尚未进入路径二）。
 - 完整的环境版本清单 / 锁文件。
+- 三个日常脚本的实车走查结论，以及 `/battery_state` 的实车电量/电压数据。

@@ -9,7 +9,7 @@
 
 路径一已经打通“WSL2 + ROS 2 Jazzy + micro-ROS Agent + ESP32 → `/cmd_vel` 驱动 → 零速度停车”的控制链路。小车电机、编码器、USB 串口和 micro-ROS 通信均正常。
 
-现在缺的不是更多命令，而是**把已跑通的流程固定下来、形成可重复的安全基线**；然后才进入激光雷达 / IMU、EKF、SLAM、Nav2 和 30 cm 障碍急停闭环。
+重复操作已经固化为三个脚本：USB 映射、Agent 启动、只读状态/电池检查；它们已通过本地模拟验证。现在还需要用实车完整走查一次，确认 USB 转发、Agent 连接和电池数据，形成可重复的安全基线；然后才进入激光雷达 / IMU、EKF、SLAM、Nav2 和 30 cm 障碍急停闭环。
 
 **当前不做**：不接 SLAM / Nav2 前先不碰它们；不提前买机械臂或独立主机；不同时调多个子系统。
 
@@ -17,14 +17,15 @@
 
 - [x] 将学习计划整理为项目文档（README、路线图、状态、runbook、排障、环境记录）。
 - [x] 把安全启动顺序写入每日 runbook：WSL → 清理旧会话 → 映射 USB → 确认串口 → Agent → 零速度 → 测试。
-- [ ] 按[每日 runbook](docs/runbooks/leap-ros2-daily.md)从冷启动完整走查至少一次，并记录结果。
+- [x] 把重复操作固化为 `scripts/` 下的 USB 映射、Agent 启动和只读状态/电池检查脚本，并完成本地模拟验证。
+- [ ] 按[每日 runbook](docs/runbooks/leap-ros2-daily.md)（优先使用脚本）从冷启动完整走查至少一次，确认 USB 转发、Agent 连接、电池数据并记录结果。
 - [ ] 盘点激光雷达和 IMU 的型号、供电、接口与 ROS 2 驱动方式。
 - [ ] 接入传感器，先验证数据稳定，再进入 EKF / SLAM。
 
 ## 下一步（按顺序）
 
-1. **冷启动走查**：架空车轮，按每日 runbook 从干净会话启动，确认 Agent 连接、`/odom` 可读、零速度能停车。
-2. **补一条实验记录**：记录日期、命令、输出、问题和结论，使用[实验记录模板](docs/templates/session-log.md)。
+1. **冷启动走查**：架空车轮，按每日 runbook 的脚本流程从干净会话启动，确认 USB 转发、Agent 连接、`/odom`、电池数据和零速度能停车；记录实际输出和异常。
+2. **补一条实验记录**：记录日期、命令/脚本、输出、电池读数和结论，使用[实验记录模板](docs/templates/session-log.md)。
 3. **传感器盘点**：确认激光雷达和 IMU 的型号、接口、供电、安装位置和可用的 ROS 2 包。
 4. **激光雷达接入**：先只验证 `/scan` 稳定、频率正常、数据合理。
 5. **IMU 接入**：确认 `/imu`、坐标轴方向和数据质量。
@@ -58,6 +59,14 @@
 - 已确认“一上电就走”是残留 `/cmd_vel` 速度导致，不是硬件随机动作。
 - USB 识别问题通过更换**数据线**解决（板子亮灯不等于电脑识别）。
 
+### 日常脚本与电池
+
+- `scripts/attach_leap_usb.bat`：自动识别 CH340 / CP210x / USB Serial 设备，校验 Connected 状态，需要时通过 UAC 执行 bind，唤醒默认 WSL 后 attach 并确认状态；支持显式传入 BUSID。
+- `scripts/start_agent.sh`：识别唯一串口，检查/处理旧 Agent（`--replace`），加载 ROS 2 Jazzy 与 `~/microros_ws`，然后在前台启动 Agent；支持 `--dev`、`--baud`、`--ws`。不发送速度命令。
+- `scripts/check_leap_status.sh`：只读显示串口、Agent、残留的 `/cmd_vel` 命令行发布进程、电池、`/odom` 速度、话题、节点和订阅；不启动/停止 Agent，也不发送零速度。电池默认读取 `/battery_state`（`sensor_msgs/msg/BatteryState`），可用 `--battery-topic` 覆盖。
+- 根据上游固件源码，电池话题为 `/battery_state`，`percentage` 是 0–1 比例；脚本会将 `percentage` 换算为百分比，并显示 `voltage`、`power_supply_status` 和 `power_supply_health`。实车是否持续发布、字段是否有效及刷新周期仍待确认。
+- 验证范围：批处理通过 8 个模拟 `usbipd` 场景和无设备真实路径；Agent 脚本通过语法、帮助和无设备检查；状态脚本通过模拟 `BatteryState` 与 `/odom` 数据验证。三个脚本都尚未完成实车全流程走查。
+
 ## 当前环境快照
 
 | 项目 | 当前信息 |
@@ -70,15 +79,18 @@
 | WSL 用户 | 本地创建，不写入仓库 |
 | ROS 2 | Jazzy |
 | micro-ROS 工作空间 | `~/microros_ws` |
-| Agent 启动方式 | 源码编译，直接 `ros2 run micro_ros_agent ...` |
-| USB 转发 | usbipd-win，进入 WSL 后为 `/dev/ttyUSB0` |
+| Agent 启动方式 | `scripts/start_agent.sh`；手动回退到源码编译后的 `ros2 run micro_ros_agent ...` |
+| USB 转发 | `scripts/attach_leap_usb.bat`（默认 WSL）；手动回退到 usbipd-win，进入 WSL 后为 `/dev/ttyUSB0` |
 | 串口参数 | `/dev/ttyUSB0`，921600 baud |
+| 电池 | 状态脚本默认读取 `/battery_state`（BatteryState）；实车数据待确认 |
 | 传感器 | 激光雷达、IMU 尚未接入 |
 | SLAM / Nav2 | 尚未接入 |
 | 主机 | 暂用现有 Windows + WSL2；独立主机未购买 |
 
 ## 待确认的问题
 
+- 三个日常脚本在实车冷启动时是否全部符合预期？重点确认非管理员用户的 UAC bind 路径、默认 WSL 转发和 Agent 实际连接。
+- `/battery_state` 在实车上是否持续发布？`percentage` / `voltage` 是否有效？刷新周期和低电量表现如何？
 - 激光雷达的具体型号、接口（USB / 串口 / 其他）、供电方式和 ROS 2 驱动包是什么？
 - IMU 的具体型号、接口和 ROS 2 发布方式是什么？安装方向与坐标轴如何约定？
 - 小车实机低速测试的安全速度和最大速度是多少？从发零速度到实际停车的表现如何？
@@ -90,7 +102,8 @@
 ## 风险与注意事项
 
 - **残留速度**：上一次 `/cmd_vel` 或一个未关闭的 publisher 都可能让车在重新上电后运动。启动后先发零速度；清场时先处理旧 publisher，再做测试。
-- **USB 映射易丢失**：拔插 USB 或重启 WSL 后必须重新 `usbipd attach`。`/dev/ttyUSB0` 不存在时不要反复启动 Agent。
+- **脚本不是自动清场**：`scripts/start_agent.sh` 只处理 Agent，不会清理 `/cmd_vel` publisher；`check_leap_status.sh` 只读，也不会自动停车。每次启动后仍要按 runbook 清场并发零速度。
+- **USB 映射易丢失**：拔插 USB 或重启 WSL 后，日常运行 `scripts/attach_leap_usb.bat` 重新映射；脚本失败时回退到 `usbipd list/attach`。`/dev/ttyUSB0` 不存在时不要反复启动 Agent。
 - **不要依赖 `clear`**：它只清屏，不停止进程，也不改变小车的速度。
 - **构建位置**：不要在 `/mnt/c` 下编译 ROS 工作空间；在 Linux 主目录操作。
 - **链路分层**：ESP32 负责实时反射，上位机负责 ROS 2 决策；排查时先分层，不要一上来重装环境。
@@ -101,5 +114,6 @@
 
 - 每次实践结束：更新本文件的“当前焦点 / 下一步 / 待确认的问题”。
 - 完成一个里程碑的过关条件：同时更新 [ROADMAP.md](ROADMAP.md) 中的状态和证据链接。
-- 新验证的命令：写入[每日 runbook](docs/runbooks/leap-ros2-daily.md)。
+- 新验证的命令/脚本用法：写入[每日 runbook](docs/runbooks/leap-ros2-daily.md)，并注明模拟验证还是实车验证。
+- 新增或修改脚本：同步更新 README、每日 runbook 和本文件的验证状态。
 - 新发现的故障：写入[故障排查](docs/runbooks/leap-ros2-troubleshooting.md)。
