@@ -8,9 +8,11 @@
 
 > **当前阶段：路径一 · M1.3 日常操作与安全基线（进行中）**
 >
-> 已完成 WSL2 + ROS 2 Jazzy + micro-ROS 链路和 `/cmd_vel` 手动运动。下一步接入激光雷达 / IMU，再完成 EKF、SLAM、Nav2 与 30 cm 障碍急停闭环。
+> 已打通 WSL2 + ROS 2 Jazzy + micro-ROS 链路，`/cmd_vel` 手动运动和 `scripts/move.sh` 的实车点动（前进、后退、左右转、停车）均已验证。已拉取并部分编译 `~/leap_ros_ws`，`chuyun_description` 的 RViz2 模型可显示，URDF/静态 TF 可发布。
 >
-> 看当前进度：[STATUS.md](STATUS.md)　·　看完整路线：[ROADMAP.md](ROADMAP.md)
+> **当前缺口**：TF 根节点是 `base_footprint`，尚无 `odom → base_footprint` 动态 TF；`/odom` 数据和 `chuyun_bringup` 仍待确认，完整 Nav2 暂不可用。下一步先补动态 TF，再验证 `/scan`、最小避障闭环，最后回到 Nav2。
+>
+> 看当前进度：[STATUS.md](STATUS.md)　·　看完整路线：[ROADMAP.md](ROADMAP.md)　·　看今日记录：[实车点动与静态 TF](docs/journal/2026-12-26-first-motion-and-static-tf.md)
 
 ## 快速入口
 
@@ -31,7 +33,7 @@
 
 ### 日常流程：5 个脚本
 
-> `start_ubuntu.bat` 已在本机 WSL 实测；其余脚本已做本地/模拟验证，其中 `move.sh` 仅在模拟 `ros2` 下验证发布和补零，尚未向实车发布速度命令。首次实车使用仍需按每日 runbook 完整走查一次。
+> `start_ubuntu.bat` 已在本机 WSL 实测；`move.sh` 已在实车验证五个命令的动作方向和停车。`attach_leap_usb.bat`、`start_agent.sh`、`check_leap_status.sh` 仍为本地/模拟验证，尚未完成整套实车冷启动走查；`move.sh` 的精确位移、时延和长时间稳定性也尚无定量记录。首次在新环境使用仍按每日 runbook 走查。
 
 1. **Windows：启动 Ubuntu（WSL）**
 
@@ -91,11 +93,19 @@
 
    省略命令时等同 `stop`；运动命令省略时长时默认 `0.5` 秒，默认线速度 `0.2` m/s、角速度 `1.0` rad/s、发布频率 `10` Hz。可用 `LINEAR_SPEED`、`ANGULAR_SPEED`、`RATE` 临时覆盖，例如 `LINEAR_SPEED=0.1 bash scripts/move.sh forward 1.0`。完整用法、参数范围和上限见 `bash scripts/move.sh --help` 与[每日 runbook 第 7 节](docs/runbooks/leap-ros2-daily.md)。
 
+   2026-12-26 实车验证：`forward`、`backward`、`left`、`right`、`stop` 均已按预期动作并可停车；定量位移、时延与长时间稳定性尚未记录。改动脚本或首次在新环境使用时仍先架空车轮。
+
    前面的连接和状态脚本刻意不自动发速度；`move.sh` 只在你显式运行时发布 `/cmd_vel`，不负责清理旧 publisher。它会在运动结束、发布失败或中断时尽力补发零速度，补零失败会报错并返回非零；软件补零不能替代物理断电。小车“上电就走”通常是上一次 `/cmd_vel` 的残留速度，仍应先清场，不要用新的运动命令去覆盖未知状态。
 
 电池信息由固件发布到 `/battery_state`（`sensor_msgs/msg/BatteryState`）。状态脚本显示电量百分比、电压、电源状态和健康状态，电量不高于 20% 时给出警告。若没有数据，先确认 Agent 已连接且该话题存在；话题名不同可用 `--battery-topic <话题>` 指定。
 
 需要理解每个环节或脚本失败时，按[每日 runbook](docs/runbooks/leap-ros2-daily.md)执行手动流程：清场 → 开 WSL → `usbipd list/attach` → 确认串口 → 启动 Agent → 发零速度 → 测试。
+
+### 机器人模型、URDF 与 TF（2026-12-26 新增）
+
+物理点动打通后，今天进一步拉取 `~/leap_ros_ws`，先编译 `leap_interfaces`，再编译 `chuyun_description`（本次只完成这两个包的编译）。启动 `ros2 launch chuyun_description display.launch.py` 后，RViz2 模型正常显示，`ros2 run tf2_tools view_frames` 可见从 `base_footprint → base_link → 左右轮及传感器/底盘等 link` 的坐标关系，说明 `robot_state_publisher` 和 URDF 已工作。
+
+**这还不是可导航的完整 TF。** 已查看到的 TF 根节点是 `base_footprint`，没有 `odom → base_footprint` 或 `odom → base_link`。完整 Nav2 的 `controller_server` 因此报 `Timed out waiting for transform from base_link to odom` 或 `Invalid frame ID "odom" ... frame does not exist`。`/odom` 是否有数据、`chuyun_bringup` 是否包含里程计 TF 发布节点、`/scan` 是否可用都尚未确认；下一步是确认它们，必要时用最小节点补动态 TF，再依次验证 `/scan`、障碍停车/后退和 Nav2。编译、启动命令与分步待办见[每日 runbook 第 9 节](docs/runbooks/leap-ros2-daily.md)。
 
 ## 项目地图
 
@@ -118,14 +128,15 @@ physical-ai-lab/
 │   │   ├── rebuild-wsl2-ros2-jazzy.md # 新电脑从零重建上位机环境
 │   │   └── environment.md            # WSL / ROS 2 / micro-ROS 环境记录
 │   ├── journal/
-│   │   └── README.md                 # 实验记录索引
+│   │   ├── README.md                 # 实验记录索引
+│   │   └── 2026-12-26-first-motion-and-static-tf.md # 实车点动与静态 TF 记录
 │   └── templates/
 │       └── session-log.md            # 实验与踩坑记录模板
 ├── .gitattributes
 └── .gitignore
 ```
 
-本仓库保存**计划、决策、操作手册和实验结论**。真正的 ROS 工作空间仍在 WSL 的 `~/microros_ws`；它不是本项目的一部分，避免把构建产物和文档混在一起。
+本仓库保存**计划、决策、操作手册和实验结论**。ROS 工作空间位于 WSL 的 `~/microros_ws`（micro-ROS Agent）和 `~/leap_ros_ws`（机器人描述及后续里程计等工作空间），它们不是本项目的一部分，避免把构建产物和文档混在一起。当前 `~/leap_ros_ws` 只编译了 `leap_interfaces` 和 `chuyun_description`，其余包尚未验证。
 
 ## 维护约定
 
