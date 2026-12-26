@@ -1,8 +1,8 @@
 # 环境与重建记录
 
-> 记录截至 2026-12-23 已确认的环境事实和关键踩坑。用于重建、迁移和换独立主机时少走弯路。
+> 记录截至 2026-12-26 已确认的环境事实和关键踩坑。用于重建、迁移和换独立主机时少走弯路。
 >
-> 相关文档：[当前状态](<../../STATUS.md>) · [每日 runbook](<../runbooks/leap-ros2-daily.md>) · [故障排查](<../runbooks/leap-ros2-troubleshooting.md>)
+> 相关文档：[新电脑重建手册](rebuild-wsl2-ros2-jazzy.md) · [当前状态](<../../STATUS.md>) · [每日 runbook](<../runbooks/leap-ros2-daily.md>) · [故障排查](<../runbooks/leap-ros2-troubleshooting.md>)
 
 ## 当前环境快照
 
@@ -11,6 +11,7 @@
 | 上位机形态 | Windows + WSL2；尚未迁移到独立 Linux 主机 |
 | 小车 | 出云科技 LEAP ROS 2 标准版套件（不带图传） |
 | WSL 发行版 | `Ubuntu-24.04` |
+| Ubuntu 终端入口 | `scripts/start_ubuntu.bat`（默认 `Ubuntu-24.04`，本机 WSL 实测）；手动为 `wsl -d Ubuntu-24.04` |
 | Ubuntu | 24.04.3 LTS（noble） |
 | WSL 用户 | 本地创建，不写入仓库 |
 | ROS 2 | Jazzy |
@@ -29,6 +30,7 @@
 - `hypervisorlaunchtype` 必须为 `Auto`。
 - `vmcompute` 服务缺失会导致 WSL 启动报 `HCS_E_SERVICE_NOT_AVAILABLE`。
 - 修改 Windows 功能后需要重启 Windows。
+- 日常用 `scripts/start_ubuntu.bat` 启动 `Ubuntu-24.04` 并直接进入仓库根目录；已在本机 WSL 实测，可用发行版名称参数或 `UBUNTU_WSL_DISTRO` 覆盖默认值。它只打开终端，不映射 USB、不启动 Agent。手动等价入口：`wsl -d Ubuntu-24.04 --cd <仓库目录>`。
 
 排查命令见[故障排查](<../runbooks/leap-ros2-troubleshooting.md>)。
 
@@ -82,7 +84,7 @@ wsl --install --from-file "<镜像目录>\ubuntu-24.04.wsl" --location "<安装�
 
 - Agent 已成功连接 ESP32，日志出现 `session established`、`participant created`。
 
-**待归档**：micro-ROS 源码编译的完整命令、依赖安装方式和版本号尚未保存。重建前先补充，或者按当时成功的步骤重新记录，避免只留下“编译成功”的结论。
+完整的从零重建流程见[新电脑重建手册](rebuild-wsl2-ros2-jazzy.md)，包括 WSL2 虚拟化修复、Ubuntu 24.04 安装、ROS 2 Jazzy、usbipd-win、rosdep 超时处理和 micro-ROS Agent 源码编译命令。
 
 ## USB 转发
 
@@ -111,6 +113,8 @@ wsl --install --from-file "<镜像目录>\ubuntu-24.04.wsl" --location "<安装�
 
 ## 重建检查清单
 
+逐步命令和常见问题见[新电脑重建手册](rebuild-wsl2-ros2-jazzy.md)。
+
 - [ ] 启用 `VirtualMachinePlatform` 与 `Microsoft-Windows-Subsystem-Linux`
 - [ ] 设置 `hypervisorlaunchtype` 为 Auto
 - [ ] 确认 `vmcompute` 服务存在并可启动
@@ -122,7 +126,8 @@ wsl --install --from-file "<镜像目录>\ubuntu-24.04.wsl" --location "<安装�
 - [ ] 安装 usbipd-win，绑定并 attach 小车串口
 - [ ] 验证 `/dev/ttyUSB0` 与 Agent 连接
 - [ ] 发零速度验证安全停车
-- [ ] 验证 `scripts/` 下三个日常脚本和电池显示（尚未实车走查）
+- [ ] 验证 `scripts/start_ubuntu.bat` 能启动 Ubuntu 并进入仓库根目录（当前环境已实测）
+- [ ] 验证 USB 映射、Agent 启动、状态检查、快捷点动四个机器人侧日常脚本和电池显示（尚未实车走查；`move.sh` 仅通过模拟发布验证）
 
 ## 迁移到独立 Ubuntu 主机
 
@@ -142,8 +147,7 @@ wsl --install --from-file "<镜像目录>\ubuntu-24.04.wsl" --location "<安装�
 
 ## 尚未归档
 
-- `micro_ros_setup` 的完整源码编译命令和版本。
 - 激光雷达、IMU 的驱动包、版本与启动方式（尚未接入）。
 - LeRobot / GPU 环境（尚未进入路径二）。
 - 完整的环境版本清单 / 锁文件。
-- 三个日常脚本的实车走查结论，以及 `/battery_state` 的实车电量/电压数据。
+- 四个机器人侧日常脚本（USB 映射、Agent 启动、状态检查、快捷点动）的实车走查结论，以及 `/battery_state` 的实车电量/电压数据。

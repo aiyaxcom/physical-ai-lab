@@ -2,7 +2,7 @@
 
 > 适用环境：Windows + WSL2 `Ubuntu-24.04` + ROS 2 Jazzy + `~/microros_ws` + usbipd-win。
 >
-> 文档状态：手动命令来自已跑通链路；日常脚本已通过模拟验证，但尚未实车走查。补齐“冷启动 → 零速度 → 测试 → 收尾”后再更新本文和 STATUS。
+> 文档状态：手动命令来自已跑通链路；`start_ubuntu.bat` 已在本机 WSL 实测，其余日常脚本已通过模拟验证，但尚未实车走查。补齐“冷启动 → 零速度 → 测试 → 收尾”后再更新本文和 STATUS。
 >
 > 相关文档：[项目状态](<../../STATUS.md>) · [故障排查](leap-ros2-troubleshooting.md) · [实验记录模板](<../templates/session-log.md>)
 
@@ -23,15 +23,25 @@
 
 小车“上电就走”通常来自前一次 `/cmd_vel` 的残留速度或仍在运行的 publisher。正确的处理顺序是先处理旧进程，再建立新连接，连接后第一时间发零速度；不要用另一条运动命令去覆盖未知状态。
 
-## 日常推荐：用脚本连接和检查
+## 日常推荐：用脚本连接、检查和快捷点动
 
-> 验证范围：三个脚本已通过 `bash -n`、模拟 `usbipd` 场景和模拟 ROS 数据测试；**尚未在实车上完成整套冷启动走查**。首次实车跑通后，请把结果记录到 STATUS 和实验记录，并更新这里的验证状态。
+> 验证范围：`start_ubuntu.bat` 已在本机通过 `cmd.exe` 实测启动 `Ubuntu-24.04`、进入仓库根目录、透传退出码，并验证帮助、名称校验和无效发行版提示；`attach_leap_usb.bat` 通过模拟 `usbipd` 场景验证；Agent 脚本通过语法、帮助和无设备检查；状态脚本通过模拟 `BatteryState` 与 `/odom` 数据验证；`move.sh` 通过 `bash -n`、参数校验和模拟 `ros2` 发布测试，覆盖五个命令、默认值与环境变量覆盖、安全上限、发布异常以及 SIGINT/SIGTERM 时补零。`start_ubuntu.bat` 尚未在资源管理器双击和真实交互窗口里人工走查，其余脚本**尚未在实车上完成整套冷启动走查**，`move.sh` 也尚未向实车发布过速度命令。首次实车跑通后，请把结果记录到 STATUS 和实验记录，并更新这里的验证状态。
 >
-> 脚本不会清理旧的 `/cmd_vel` publisher，也不会自动发零速度或自动停车。请先按第 0 节清场，Agent 连接后再按第 5 节发零速度。
+> `start_ubuntu.bat`、`attach_leap_usb.bat`、`start_agent.sh` 和 `check_leap_status.sh` 不会清理旧的 `/cmd_vel` publisher，也不会自动发速度或停车。`move.sh` 只在你显式运行时发布 `/cmd_vel`；运动结束、发布失败或中断时会尽力补发一次零速度，但不清理旧 publisher，也不能保证实际停车。请先按第 0 节清场，Agent 连接后再按第 5 节发零速度。
 
-1. **Windows：映射 USB**
+1. **Windows：启动 Ubuntu（WSL）**
 
    在仓库根目录的 PowerShell 中执行，或在资源管理器中双击：
+
+   ```powershell
+   scripts\start_ubuntu.bat
+   ```
+
+   脚本默认启动 `Ubuntu-24.04`，确认发行版可用后进入仓库根目录并打开交互终端。需要其他已安装的发行版时可传入名称（仅字母、数字、点、下划线和连字符，不含空格），可用环境变量 `UBUNTU_WSL_DISTRO` 指定默认发行版（传入的参数优先），详情见 `scripts\start_ubuntu.bat --help`。需要多个 WSL 终端时，可在另一个 Windows 终端中再次运行本脚本。它只打开 Ubuntu 终端，不映射 USB、不启动 Agent，也不发送速度命令。
+
+2. **Windows：另开 PowerShell，映射 USB**
+
+   保持第 1 步的 Ubuntu 终端打开，接上小车 USB 数据线，另开一个 PowerShell 窗口并进入仓库根目录后运行（也可以在资源管理器中双击）：
 
    ```powershell
    scripts\attach_leap_usb.bat
@@ -45,9 +55,9 @@
 
    如果默认 WSL 不是 `Ubuntu-24.04`，按第 2 节手动指定发行版。
 
-2. **WSL 终端 A：启动 micro-ROS Agent**
+3. **WSL 终端 A：启动 micro-ROS Agent**
 
-   在 WSL 中进入本仓库目录，然后：
+   切回第 1 步打开的 WSL 终端 A（已在仓库根目录），然后：
 
    ```bash
    bash scripts/start_agent.sh
@@ -55,7 +65,9 @@
 
    脚本自动识别唯一的 `/dev/ttyUSB*` 或 `/dev/ttyACM*`，检查旧 Agent，加载 ROS 2 Jazzy 与 `~/microros_ws`，并在前台启动 Agent。发现旧 Agent 时会询问是否停止；非交互终端使用 `--replace`。串口不是自动识别的那个时，用 `--dev <路径>` 指定；也可用 `--baud`、`--ws` 覆盖默认值。等待日志出现 `session established` / `participant created`。
 
-3. **WSL 终端 B：只读查看状态和电池**
+4. **WSL 终端 B：只读查看状态和电池**
+
+   另开一个 WSL 终端 B（可在另一个 Windows 终端中再次运行 `scripts\start_ubuntu.bat`），进入仓库根目录后运行：
 
    ```bash
    bash scripts/check_leap_status.sh
@@ -63,9 +75,15 @@
 
    脚本只读显示串口、Agent、残留的 `/cmd_vel` 命令行发布进程、电池（默认 `/battery_state`）、`/odom` 速度、话题、节点和 `/cmd_vel` 订阅信息。电量显示为百分比，电压和电源/健康状态来自 `sensor_msgs/msg/BatteryState`；电量不高于 20% 时给出警告。电池话题不同可用 `--battery-topic <话题>` 指定。
 
-4. **发零速度并测试**
+5. **WSL 终端 B：先发零速度，再按需快捷点动**
 
-   确认状态后，按第 5 节在另一个已加载 ROS 2 环境的终端中先发零速度，再按第 7 节做安全运动测试。
+   确认状态后，先发送零速度（例如 `bash scripts/move.sh stop`）。确认车轮已架空，或场地、速度和断电条件都安全后，可再用快捷脚本获取物理反馈：
+
+   ```bash
+   bash scripts/move.sh forward 0.5
+   ```
+
+   还可使用 `backward`、`left`、`right`、`stop`。脚本会自己加载 ROS 2 环境；默认线速度 `0.2` m/s、角速度 `1.0` rad/s、时长 `0.5` 秒、发布频率 `10` Hz。完整用法、参数上限、环境变量覆盖、手动回退和异常处理见第 7 节。`move.sh` 只在你显式运行时发布 `/cmd_vel`，并尽力在结束时补零；它不替代清场或物理断电。
 
 ## 0. 清场：关闭旧会话
 
@@ -197,6 +215,46 @@ ros2 topic info /cmd_vel -v
 
 先确认车轮已架空，或场地安全、速度足够低且车边有停车手段。
 
+### 用 move.sh 快捷点动
+
+确认 Agent 已连接，并按第 5 节先发过零速度后，可用快捷脚本快速获得小车的物理反馈。它不依赖 Nav2、TF 或雷达，只需要 `/cmd_vel` 发布链路正常，也不检查 `/leap_ros` 是否在线。脚本会加载 ROS 2 Jazzy 环境；若 `MICROROS_WS`（默认 `~/microros_ws`）下存在已编译的 `install/local_setup.bash`，会一并加载。
+
+```bash
+# 连接后先确认能发送零速度
+bash scripts/move.sh stop
+
+# 确认车轮已架空或场地安全后，再短时低速点动
+bash scripts/move.sh forward 0.5
+bash scripts/move.sh backward 0.5
+bash scripts/move.sh left 0.5
+bash scripts/move.sh right 0.5
+bash scripts/move.sh stop
+```
+
+- `forward` / `backward` 只发布线速度 `x = ±LINEAR_SPEED`，`left` / `right` 分别发布正 / 负角速度 `z`，`stop` 发布全零 `Twist`。省略命令时等同 `stop`。
+- 运动命令省略时长时默认 `0.5` 秒；`stop` 不接受时长。默认前进 0.5 秒的理论位移约 `0.1` 米，左转 0.5 秒约 `0.5` 弧度（约 `28.6°`）；实际结果受地面摩擦、电量、打滑影响，不能当作精确控制。
+- 可用环境变量临时覆盖默认值，例如：
+
+  ```bash
+  LINEAR_SPEED=0.1 bash scripts/move.sh forward 1.0
+  ANGULAR_SPEED=0.5 RATE=20 bash scripts/move.sh left 0.5
+  ```
+
+安全上限是为开环点动设置的保守值，非法参数会被直接拒绝（退出码 2），不会进入 ROS 发布：
+
+| 参数 | 默认值 | 允许范围 | 说明 |
+| --- | --- | --- | --- |
+| 运动时长 `duration` | 0.5 秒 | `(0, 5]` | `forward` / `backward` / `left` / `right` 的第二个位置参数 |
+| `LINEAR_SPEED` | 0.2 m/s | `(0, 0.5]` | 只影响并校验 `forward` / `backward` |
+| `ANGULAR_SPEED` | 1.0 rad/s | `(0, 2.0]` | 只影响并校验 `left` / `right` |
+| `RATE` | 10 Hz | 1–50 的整数 | 运动期间的发布频率 |
+
+运动期间脚本用 `timeout` 限时循环发布 `/cmd_vel`（默认 10 Hz），到时退出后补发一次零速度；正常结束、发布异常或收到 `Ctrl+C` / `SIGTERM` 时都会尝试补零，最多等待 5 秒。补零失败会报错并返回非零状态，此时立即切断小车电源并检查 Agent、ROS 2 和 `/cmd_vel` 链路。脚本不会结束其他 publisher，也不能保证小车实际停下；异常时仍先物理断电。当前只完成本地语法和模拟 `ros2` 发布验证，**尚未向实车发过速度命令**；首次实车测试请先架空车轮。
+
+### 手动点动（脚本失败时的回退）
+
+以下是脚本背后的手动操作。先确认车轮已架空，或场地安全、速度足够低且车边有停车手段。
+
 ```bash
 # 再次确认零速度
 ros2 topic pub --once /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.0}, angular: {z: 0.0}}"
@@ -210,7 +268,7 @@ ros2 topic pub --once /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.0}, angul
 
 建议把停车命令留在单独终端，或使用终端历史快速重发。首次只测低速、短时；确认停车可靠后再扩大测试范围。
 
-不要用持续循环的 `ros2 topic pub` 做首次测试。若必须使用循环发布，按 `Ctrl+C` 后仍要补发一次零速度。
+不要手动运行没有超时和自动补零的持续循环 `ros2 topic pub` 做首次测试；日常点动优先用上面的 `move.sh`（它有硬超时并尝试补发零速度，但同样不保证实际停车）。若必须手动循环发布，按 `Ctrl+C` 后仍要立即补发一次零速度，并准备随时断电。
 
 异常处理：
 
@@ -270,6 +328,7 @@ ros2 topic pub --once /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.0}, angul
 - 激光雷达、IMU 的启动步骤。
 - EKF、SLAM、Nav2 的启动顺序和安全检查。
 - 30 cm 障碍急停闭环的测试步骤。
-- 实车验证三个日常脚本（UAC bind、默认 WSL 转发、Agent 启动、状态检查和电池显示），并记录结果。
+- 实车验证四个机器人侧日常脚本：USB 映射（UAC bind、默认 WSL 转发）、Agent 启动、状态检查和电池显示，以及 `move.sh` 在架空车轮时的点动方向、实际时长与响应、补零停车；当前仅本地/模拟验证，并记录结果。
+- 在资源管理器双击 `start_ubuntu.bat`，在真实交互终端窗口中人工确认使用体验（当前仅通过 `cmd.exe` 自动化验证）。
 - 确认 `/battery_state` 的实车电量、电压字段是否有效，以及刷新周期和低电量表现。
 - 完整流程（脚本或手动）冷启动验证后，把结果和日期记录到 [STATUS.md](<../../STATUS.md>) 和实验记录。

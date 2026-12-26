@@ -2,7 +2,7 @@
 
 > 原则：**先分层，再下结论。** ESP32 负责实时反射，上位机负责 ROS 2 决策。不要因为上层 Topic 没数据就重装整套环境。
 >
-> 相关文档：[每日 runbook](leap-ros2-daily.md) · [环境记录](<../setup/environment.md>) · [项目状态](<../../STATUS.md>)
+> 相关文档：[每日 runbook](leap-ros2-daily.md) · [环境记录](<../setup/environment.md>) · [新电脑重建手册](<../setup/rebuild-wsl2-ros2-jazzy.md>) · [项目状态](<../../STATUS.md>)
 
 ## 先做的安全检查
 
@@ -81,8 +81,9 @@ ls -l /dev/ttyUSB0
 - 是否已有另一个 Agent 占用串口。
 - 串口参数是否为 `-b 921600`、设备是否为 `/dev/ttyUSB0`。
 - 下位机固件是否已经烧录并运行 micro-ROS。
+- 是否报 `Package 'micro_ros_agent' not found`？见下文第 13 节。
 
-先解决连接层，不要在这时改 ROS 2 导航参数。
+如果串口和参数都正确，Agent 仍一直等待，可按一下 ESP32 的 EN 复位键后再观察。先解决连接层，不要在这时改 ROS 2 导航参数。
 
 ### 5. WSL 无法启动或报 `HCS_E_SERVICE_NOT_AVAILABLE`
 
@@ -110,6 +111,8 @@ Get-Service vmcompute
   ```
 
 这套配置当时已经修复；若仍报 `HCS_E_SERVICE_NOT_AVAILABLE`，先确认 `vmcompute` 是否真的存在并可启动，而不是反复重装 Ubuntu。
+
+如果 `vmcompute` 服务缺失，按[新电脑重建手册](../setup/rebuild-wsl2-ros2-jazzy.md)重新勾选“虚拟机平台”和“Windows 虚拟机监控程序平台”（已勾选时先取消、重启、再重新勾选并重启）；必要时再用 DISM 重新启用相关功能并检查 `hypervisorlaunchtype`。
 
 ### 6. Ubuntu 安装或导入失败
 
@@ -140,14 +143,21 @@ https://mirrors.tuna.tsinghua.edu.cn/ros2/ros2/ubuntu
 ### 8. rosdep update 失败或 404
 
 - 清华 rosdep 源当时不可用（404）。
-- 已改用北外镜像完成 `rosdep update`。
+- 已改用北外镜像完成 `rosdep update`。清理旧的 rosdep 源列表后，可设置索引镜像再更新（完整命令见[新电脑重建手册](../setup/rebuild-wsl2-ros2-jazzy.md)）：
+
+  ```bash
+  export ROSDISTRO_INDEX_URL=https://mirrors.bfsu.edu.cn/rosdistro/index-v4.yaml
+  rosdep update
+  ```
+
+- 需要持久化时把同一行 `export` 写入 `~/.bashrc`。
 - `rosdepc` 也是可考虑的替代方案。
 
 ### 9. Ubuntu 24.04 安装不到 `ros-jazzy-micro-ros-agent`
 
 **已确认情况**：当时 Ubuntu 24.04 的官方源中没有可直接安装的 `ros-jazzy-micro-ros-agent` 包。
 
-**解决方式**：通过源码编译 `micro_ros_setup`，Agent 已在 `~/microros_ws` 编译成功。启动方式见[每日 runbook](leap-ros2-daily.md)。完整的源码编译步骤尚未归档到本仓库。
+**解决方式**：通过源码编译 `micro_ros_setup`，Agent 已在 `~/microros_ws` 编译成功。完整的依赖安装、源码编译和验证命令见[新电脑重建手册](../setup/rebuild-wsl2-ros2-jazzy.md)；日常启动方式见[每日 runbook](leap-ros2-daily.md)。
 
 ### 10. ROS 工作空间编译失败
 
@@ -158,6 +168,44 @@ https://mirrors.tuna.tsinghua.edu.cn/ros2/ros2/ubuntu
 ```bash
 cd ~/microros_ws
 ```
+
+### 11. 下载 ROS GPG key 时 curl 超时
+
+**现象**：下载 `ros.key` 时报 `curl: (28) SSL connection timeout`。
+
+**处理**：官方地址可用时优先官方源；如果 GitHub 超时，可按[新电脑重建手册](../setup/rebuild-wsl2-ros2-jazzy.md)改用 Gitee、`ghproxy.net` 或 `ghfast.top` 的备用下载地址，仍保存到 `/usr/share/keyrings/ros-archive-keyring.gpg`。第三方镜像或加速服务仅作备用，可用性和可信度不受本项目保证。
+
+### 12. `create_agent_ws.sh` 因 rosdep 或网络失败
+
+**现象**：`create_agent_ws.sh` 因 rosdep 失败，或退出码为 28。
+
+**处理**：安装 `libcurl4-openssl-dev`，确认北外 rosdep 镜像和 `ROSDISTRO_INDEX_URL` 已生效，再重试：
+
+```bash
+sudo apt install -y libcurl4-openssl-dev
+export ROSDISTRO_INDEX_URL=https://mirrors.bfsu.edu.cn/rosdistro/index-v4.yaml
+ros2 run micro_ros_setup create_agent_ws.sh
+```
+
+如仍失败，确认依赖已装齐后，可在上游脚本生成的工作空间中跳过重复的 rosdep 步骤，直接执行 `colcon build`。完整编译顺序见[新电脑重建手册](../setup/rebuild-wsl2-ros2-jazzy.md)。
+
+### 13. `Package 'micro_ros_agent' not found`
+
+**原因方向**：没有加载 ROS 2 或 micro-ROS 工作空间的环境。
+
+**处理**：
+
+```bash
+source /opt/ros/jazzy/setup.bash
+source ~/microros_ws/install/local_setup.bash
+ros2 run micro_ros_agent micro_ros_agent --help
+```
+
+如果这样才能运行，把两行 `source` 写入 `~/.bashrc` 让新终端自动加载；写法见[新电脑重建手册](../setup/rebuild-wsl2-ros2-jazzy.md)。
+
+### 14. RViz2 发热或资源占用过高
+
+**处理**：把 Frame Rate 调到 10–15，关闭不必要的显示项；如果仍明显卡顿，再检查 WSL 资源限制和 GPU 配置，不要先归咎于小车。
 
 ## 不能停车的排查顺序
 
@@ -173,6 +221,8 @@ cd ~/microros_ws
 5. 若接收端确认收到零速度后仍运动，停止继续发命令，按固件/硬件问题处理。
 
 不要在旧 publisher 仍在运行时，用新的运动命令“试试看”。
+
+`scripts/move.sh` 只在你显式运行时发布 `/cmd_vel`。运动发布结束、失败或收到 `Ctrl+C` / `SIGTERM` 时，它会在清理阶段尝试补发一次零速度（最多等待 5 秒）；补发失败会报错并返回非零退出码，此时应立即切断小车电源。它不会清理其他 publisher，也不保证小车实际停下。
 
 ## 清屏不等于清场
 

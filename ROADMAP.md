@@ -66,7 +66,7 @@
 
 - [x] 建立本项目：路线、状态、每日 runbook、排障手册。
 - [x] 把启动顺序写入[每日 runbook](docs/runbooks/leap-ros2-daily.md)：开 WSL → 清理旧会话 → 映射 USB → 启动 Agent → 发零速度 → 测试。
-- [x] 用 `scripts/` 下三个脚本固化 USB 映射、Agent 启动和只读状态/电池检查，并完成模拟验证；实车待走查。
+- [x] 用 `scripts/` 下脚本固化 Ubuntu 启动、USB 映射、Agent 启动和只读状态/电池检查；Ubuntu 启动已在本机 WSL 实测，其余完成模拟验证，实车待走查。
 - [ ] 按[每日 runbook](docs/runbooks/leap-ros2-daily.md)（优先使用脚本）从冷启动完整走查至少一次，确认 USB 转发、Agent 连接和电池数据，并记录结果。
 - [ ] 在架空状态和落地状态各做一次低速前进 + 停车测试，记录速度、停止表现和异常。
 - [x] 在 runbook 中说明“清屏”和“清场”的区别：`clear` 不会停止小车；残留 publisher / Agent 必须单独处理。

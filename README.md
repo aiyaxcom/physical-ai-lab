@@ -20,7 +20,8 @@
 | 小车不响应、串口缺失、环境异常 | [故障排查](docs/runbooks/leap-ros2-troubleshooting.md) |
 | 看现在完成了什么、下一步做什么 | [STATUS.md](STATUS.md) |
 | 看三个阶段的进阶规划与过关标准 | [ROADMAP.md](ROADMAP.md) |
-| 重建 WSL / ROS 2 / micro-ROS 环境 | [环境与重建记录](docs/setup/environment.md) |
+| 在新电脑上从零重建 WSL2 / ROS 2 Jazzy / micro-ROS Agent | [新电脑重建手册](docs/setup/rebuild-wsl2-ros2-jazzy.md) |
+| 查看环境事实、镜像踩坑和关键约束 | [环境与重建记录](docs/setup/environment.md) |
 | 做一次实验并留下记录 | [实验记录模板](docs/templates/session-log.md) |
 
 ## 小车启动（最短路径）
@@ -28,17 +29,27 @@
 > 首次测试、改动固件或控制逻辑后，**先架空车轮**。异常运动时先切断小车电源或按急停，再查软件。
 > 清场、安全测试、关机和异常流程见[每日 runbook](docs/runbooks/leap-ros2-daily.md)。
 
-### 日常流程：3 个脚本
+### 日常流程：5 个脚本
 
-> 脚本已做本地/模拟验证；首次实车使用仍需按每日 runbook 完整走查一次。
+> `start_ubuntu.bat` 已在本机 WSL 实测；其余脚本已做本地/模拟验证，其中 `move.sh` 仅在模拟 `ros2` 下验证发布和补零，尚未向实车发布速度命令。首次实车使用仍需按每日 runbook 完整走查一次。
 
-1. **Windows：接上小车 USB 数据线，映射到 WSL**
+1. **Windows：启动 Ubuntu（WSL）**
+
+   ```powershell
+   scripts\start_ubuntu.bat
+   ```
+
+   脚本会启动 WSL 的 `Ubuntu-24.04` 并直接进入仓库根目录。需要时也可传入其他发行版名称（不含空格，详情见 `--help`）；需要多个 WSL 终端时，可在另一个 Windows 终端中再次运行。脚本只负责打开 Ubuntu 终端，不映射 USB、不启动 Agent，也不发送速度命令。已经在 Ubuntu 终端里且已进入仓库根目录时，可从第 2 步开始。
+
+2. **Windows：另开 PowerShell，映射小车 USB 到 WSL**
+
+   保持第 1 步的 Ubuntu 终端打开，接上小车 USB 数据线，另开一个 PowerShell 窗口并进入仓库根目录后运行（也可以在资源管理器中双击）：
 
    ```powershell
    scripts\attach_leap_usb.bat
    ```
 
-   也可以在资源管理器中双击。脚本会自动识别当前已连接的 CH340 / CP210x / USB Serial 设备，在需要时执行 `usbipd bind`（请求管理员权限）并完成 `usbipd attach`。多个串口同时存在时，需显式传入 BUSID：
+   脚本会自动识别当前已连接的 CH340 / CP210x / USB Serial 设备，在需要时执行 `usbipd bind`（请求管理员权限）并完成 `usbipd attach`。多个串口同时存在时，需显式传入 BUSID：
 
    ```powershell
    scripts\attach_leap_usb.bat <BUSID>
@@ -46,16 +57,19 @@
 
    出现“已确认: 设备已转发到默认 WSL”后再进入下一步。脚本只完成 USB 映射，不会启动 Agent。它默认转发到**默认 WSL 发行版**；当前环境是 `Ubuntu-24.04`，可用 `wsl -l -v` 确认。
 
-2. **WSL 终端 A：启动 micro-ROS Agent**
+3. **WSL 终端 A：启动 micro-ROS Agent**
+
+   切回第 1 步打开的 WSL 终端 A（已在仓库根目录），运行：
 
    ```bash
-   cd <仓库目录>
    bash scripts/start_agent.sh
    ```
 
-   在 WSL 中进入本仓库根目录（Windows 盘上的仓库可用 `/mnt/<盘符>/.../physical-ai-lab` 访问）。脚本会识别唯一的 `/dev/ttyUSB*` 或 `/dev/ttyACM*`，检查旧 Agent，加载 ROS 2 Jazzy 和 `~/microros_ws`，然后在前台启动 Agent。等待日志出现 `session established` / `participant created`。若已有旧 Agent，可加 `--replace` 让脚本结束它。
+   第 1 步的脚本已定位到仓库根目录；若从其他 WSL 终端开始，可先进入该目录（Windows 盘上的仓库可用 `/mnt/<盘符>/.../physical-ai-lab` 访问）。脚本会识别唯一的 `/dev/ttyUSB*` 或 `/dev/ttyACM*`，检查旧 Agent，加载 ROS 2 Jazzy 和 `~/microros_ws`，然后在前台启动 Agent。等待日志出现 `session established` / `participant created`。若已有旧 Agent，可加 `--replace` 让脚本结束它。
 
-3. **WSL 终端 B：查看状态和电量**
+4. **WSL 终端 B：查看状态和电量**
+
+   另开一个 WSL 终端 B（可在另一个 Windows 终端中再次运行 `scripts\start_ubuntu.bat`），进入仓库根目录后运行：
 
    ```bash
    bash scripts/check_leap_status.sh
@@ -63,24 +77,21 @@
 
    脚本只读显示串口、Agent、残留的 `/cmd_vel` 命令行发布进程、电池（默认 `/battery_state`）、`/odom` 速度、话题和节点。它不会发送速度命令，也不会自动停车。
 
-4. **连接后先发零速度，再低速测试**
+5. **WSL 终端 B：先发零速度，再按需短时点动**
+
+   确认状态后先发送零速度（例如 `bash scripts/move.sh stop`）。确认车轮已架空，或场地、速度和断电条件都安全后，可用快捷脚本低速点动：
 
    ```bash
-   source /opt/ros/jazzy/setup.bash
-   ros2 topic pub --once /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.0}, angular: {z: 0.0}}"
+   bash scripts/move.sh forward 0.5
+   bash scripts/move.sh backward 0.5
+   bash scripts/move.sh left 0.5
+   bash scripts/move.sh right 0.5
+   bash scripts/move.sh stop
    ```
 
-   确认场地安全后，才发小速度；测试结束再发一次零速度：
+   省略命令时等同 `stop`；运动命令省略时长时默认 `0.5` 秒，默认线速度 `0.2` m/s、角速度 `1.0` rad/s、发布频率 `10` Hz。可用 `LINEAR_SPEED`、`ANGULAR_SPEED`、`RATE` 临时覆盖，例如 `LINEAR_SPEED=0.1 bash scripts/move.sh forward 1.0`。完整用法、参数范围和上限见 `bash scripts/move.sh --help` 与[每日 runbook 第 7 节](docs/runbooks/leap-ros2-daily.md)。
 
-   ```bash
-   # 确认安全后
-   ros2 topic pub --once /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.1}, angular: {z: 0.0}}"
-
-   # 立刻停车
-   ros2 topic pub --once /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.0}, angular: {z: 0.0}}"
-   ```
-
-   脚本刻意不自动发速度，避免隐藏控制动作。小车“上电就走”通常是上一次 `/cmd_vel` 的残留速度，不要用新的运动命令去覆盖未知状态。
+   前面的连接和状态脚本刻意不自动发速度；`move.sh` 只在你显式运行时发布 `/cmd_vel`，不负责清理旧 publisher。它会在运动结束、发布失败或中断时尽力补发零速度，补零失败会报错并返回非零；软件补零不能替代物理断电。小车“上电就走”通常是上一次 `/cmd_vel` 的残留速度，仍应先清场，不要用新的运动命令去覆盖未知状态。
 
 电池信息由固件发布到 `/battery_state`（`sensor_msgs/msg/BatteryState`）。状态脚本显示电量百分比、电压、电源状态和健康状态，电量不高于 20% 时给出警告。若没有数据，先确认 Agent 已连接且该话题存在；话题名不同可用 `--battery-topic <话题>` 指定。
 
@@ -94,14 +105,17 @@ physical-ai-lab/
 ├── ROADMAP.md                        # 三阶段路线、里程碑与过关标准
 ├── STATUS.md                         # 当前进度、环境、下一步和待确认问题
 ├── scripts/
+│   ├── start_ubuntu.bat              # Windows：启动 Ubuntu（WSL）并进入仓库根目录
 │   ├── attach_leap_usb.bat           # Windows：映射小车 USB 到默认 WSL
 │   ├── start_agent.sh                # WSL：检查串口并启动 micro-ROS Agent
-│   └── check_leap_status.sh          # WSL：只读查看串口、Agent、话题与电池
+│   ├── check_leap_status.sh          # WSL：只读查看串口、Agent、话题与电池
+│   └── move.sh                       # WSL：限时发布 /cmd_vel 快捷点动并尝试补零
 ├── docs/
 │   ├── runbooks/
 │   │   ├── leap-ros2-daily.md        # 小车的完整每日操作流程
 │   │   └── leap-ros2-troubleshooting.md
 │   ├── setup/
+│   │   ├── rebuild-wsl2-ros2-jazzy.md # 新电脑从零重建上位机环境
 │   │   └── environment.md            # WSL / ROS 2 / micro-ROS 环境记录
 │   ├── journal/
 │   │   └── README.md                 # 实验记录索引
