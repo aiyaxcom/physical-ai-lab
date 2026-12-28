@@ -2,6 +2,8 @@
 
 > 原则：**先分层，再下结论。** ESP32 负责实时反射，上位机负责 ROS 2 决策。不要因为上层 Topic 没数据就重装整套环境。
 >
+> 最近更新：2026-12-26（补充 `~/leap_ros_ws` 的依赖构建与 Nav2 缺少 `odom` TF；新增条目标明了已确认与仍未解决的部分）。
+>
 > 相关文档：[每日 runbook](leap-ros2-daily.md) · [环境记录](<../setup/environment.md>) · [新电脑重建手册](<../setup/rebuild-wsl2-ros2-jazzy.md>) · [项目状态](<../../STATUS.md>)
 
 ## 先做的安全检查
@@ -207,6 +209,48 @@ ros2 run micro_ros_agent micro_ros_agent --help
 
 **处理**：把 Frame Rate 调到 10–15，关闭不必要的显示项；如果仍明显卡顿，再检查 WSL 资源限制和 GPU 配置，不要先归咎于小车。
 
+### 15. `chuyun_description` 编译失败或找不到 `leap_interfaces`
+
+**已确认的依赖关系**：`chuyun_description` 依赖 `leap_interfaces`。如果直接先编译 `chuyun_description`，或没有先加载接口包的构建覆盖层，就可能因接口包尚未生成而失败。当天具体原始报错未归档，因此这里不编造错误文本。
+
+**处理**：在独立的 `~/leap_ros_ws` 中先加载 ROS 2，按先接口、后描述的顺序构建，并在两步之间重新 `source install/setup.bash`：
+
+```bash
+source /opt/ros/jazzy/setup.bash
+cd ~/leap_ros_ws
+colcon build --packages-select leap_interfaces
+source install/setup.bash
+colcon build --packages-select chuyun_description
+source install/setup.bash
+ros2 pkg list | grep -E "leap_interfaces|chuyun_description"
+```
+
+2026-12-26 这个顺序已实机验证两包可构建和发现，但只覆盖这两个包；其他包与上游 commit 未归档。完整步骤见[每日 runbook 第 9 节](leap-ros2-daily.md)。
+
+### 16. 完整 Nav2 的 `controller_server` 报找不到 `odom`（动态 TF 尚未补齐）
+
+**现象**：直接试跑完整 Nav2 时，`controller_server` 报：
+
+```text
+Timed out waiting for transform from base_link to odom
+Invalid frame ID "odom" ... frame does not exist
+```
+
+**定位层级**：控制链路 `/cmd_vel` 可用，问题在 TF / 状态估计层；当时 TF 树为空。后续已能启动 `chuyun_description display.launch.py`，RViz2 模型显示、`view_frames` 可见 `base_footprint → base_link → 左右轮、激光雷达、IMU、相机、超声波、电池、底盘等 link`，但根仍是 `base_footprint`，没有 `odom → base_footprint` 的动态关系。
+
+**已确认与未确认**：
+
+- 已确认 URDF / `robot_state_publisher` 已发布静态骨架，当前树缺少上游 `odom` 动态关系，完整 Nav2 因此不可用。
+- **尚未确认** `/odom` 是否有数据，也尚未确认 `~/leap_ros_ws/chuyun_bringup/launch/chuyun_bringup.launch.py` 是否已经包含里程计 TF 发布节点；`/scan` 数据同样待确认。不能断言驱动一定没有发布，也不能把 URDF 中有 `laser_frame` / `imu_link` 当成传感器接入成功。
+
+**排查与处理（P0–P4，当前待执行）**：
+
+1. **P0**：保持机器人低速/断电等安全条件，执行只读 `ros2 topic info /odom -v`、`ros2 topic echo /odom --once`，并查看 `chuyun_bringup.launch.py` 是否已有里程计/TF 发布节点；同时用 `ros2 run tf2_tools view_frames` 确认当前实际树。
+2. **P1–P2**：若上游 bringup 已包含发布者，优先复用并避免再次启动重复的 `robot_state_publisher` 或重复发布同一 TF；若没有，写最小节点订阅 `/odom` 发布 `odom → base_footprint`（计划放 `experiments/01-leap-ros2/`，尚未实现/实测）。先确认 `/odom` 是位姿消息还是速度消息；速度需要按时间积分，不能直接当变换。最终以 `view_frames` 出现完整 `odom → base_footprint → base_link → ...` 为准。
+3. **P3–P4**：完整 TF 后再确认 `/scan` 有数据，先做低速、软质障碍下“前方 30 cm → 停车/后退”，最后才重新启动完整 Nav2；不要用反复重启完整 Nav2 或调导航参数来掩盖缺 TF。
+
+命令、TF 层次与安全说明见[每日 runbook 第 9 节](leap-ros2-daily.md)，实机经过见[本次实验记录](../journal/2026-12-26-first-motion-and-static-tf.md)。本条在动态 TF 实车验证通过前保持“尚未解决/待确认”。
+
 ## 不能停车的排查顺序
 
 1. 先切断小车电源。
@@ -222,7 +266,7 @@ ros2 run micro_ros_agent micro_ros_agent --help
 
 不要在旧 publisher 仍在运行时，用新的运动命令“试试看”。
 
-`scripts/move.sh` 只在你显式运行时发布 `/cmd_vel`。运动发布结束、失败或收到 `Ctrl+C` / `SIGTERM` 时，它会在清理阶段尝试补发一次零速度（最多等待 5 秒）；补发失败会报错并返回非零退出码，此时应立即切断小车电源。它不会清理其他 publisher，也不保证小车实际停下。
+`scripts/move.sh` 只在你显式运行时发布 `/cmd_vel`。运动发布结束、失败或收到 `Ctrl+C` / `SIGTERM` 时，它会在清理阶段尝试补发一次零速度（最多等待 5 秒）；补发失败会报错并返回非零退出码，此时应立即切断小车电源。它不会清理其他 publisher，也不保证小车实际停下。2026-12-26 已在实车验证 `forward`、`backward`、`left`、`right`、`stop` 的动作和停车符合预期；这不等于完成故障注入或保证所有异常都能停下，出现持续运动仍先物理断电。
 
 ## 清屏不等于清场
 

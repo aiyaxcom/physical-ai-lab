@@ -15,12 +15,15 @@
 | 日期 | 主题 | 里程碑 | 结论摘要 | 记录 |
 | --- | --- | --- | --- | --- |
 | 2026-12-23 | 项目建档：整理计划、进度与操作手册 | 全项目 | 建立文档基线；M1.3 启动，待做冷启动走查 | 本文件所在仓库的初始版本 |
+| 2026-12-26 | 实车点动与 URDF/静态 TF：从能运动到看见模型 | M1.3 进行中；TF 前置任务 | `move.sh` 五个基本命令实车通过；`leap_interfaces`、`chuyun_description` 已编译，RViz2/静态 TF 可见；仍缺 `odom → base_footprint` 动态 TF，`/odom`、bringup、`/scan` 与 P0–P4 待确认/执行 | [实车点动与静态 TF](2026-12-26-first-motion-and-static-tf.md) |
 
 ## 当前还没有完成的实验
 
-- [ ] M1.3 每日 runbook 冷启动走查。
+- [ ] M1.3 每日 runbook 完整冷启动走查（剩余 USB/Agent/状态脚本与电池数据）；补 `move.sh` 定量记录和车边急停确认。
 - [ ] M1.4 激光雷达接入。
 - [ ] M1.4 IMU 接入。
+- [ ] TF 前置任务：确认 `/odom` 与 `chuyun_bringup`，补 `odom → base_footprint` 动态 TF 并用 `view_frames` 验收。
+- [ ] 最小安全闭环：确认 `/scan`，低速验证“前方 30 cm 障碍 → 停车/后退”，完成后再回到完整 Nav2。
 - [ ] M1.5 EKF 对比实验。
 - [ ] M1.6 SLAM 建图。
 - [ ] M1.7 Nav2 点到点导航。

@@ -1,7 +1,8 @@
 # 进阶路线图
 
-> 最后更新：2026-12-23
-> 当前焦点：**路径一 · M1.3 日常操作与安全基线**
+> 最后更新：2026-12-26
+> 当前焦点：**路径一 · M1.3 日常操作收尾＋机器人描述/动态 TF 前置（静态已通、`odom → base_footprint` 待补）**
+> 下一步：按[每日 runbook 第 9 节](docs/runbooks/leap-ros2-daily.md)先确认 `/odom` 与 `chuyun_bringup`，补齐动态 TF，再验证 `/scan`、最小避障闭环，最后回到 Nav2
 > 进度快照：[STATUS.md](STATUS.md)
 
 ## 推进原则
@@ -18,7 +19,7 @@
 
 | 路径 | 时机 | 目标 | 当前状态 |
 | --- | --- | --- | --- |
-| 路径一：LEAP ROS 2 小车 | 现在 | 建立“软件指令 → 物理反馈”的体感，跑通移动机器人最小闭环 | M1.1–M1.2 已完成，M1.3 进行中 |
+| 路径一：LEAP ROS 2 小车 | 现在 | 建立“软件指令 → 物理反馈”的体感，跑通移动机器人最小闭环 | M1.1–M1.2 已完成；M1.3 进行中（`move.sh` 已实车验证基本动作）；URDF/静态 TF 已通，`odom → base_footprint` 动态 TF 待补 |
 | 路径二：SO-101 + LeRobot | 路径一收尾或具备基础后 | 从移动到操作，跑通遥操作、数据采集、训练和部署 | 未开始；可做环境与采购评估 |
 | 路径三：XLeRobot + 视觉 + VLA | 路径二之后 | 移动 + 操作 + 视觉的系统集成与分布式推理 | 未开始 |
 
@@ -67,8 +68,9 @@
 - [x] 建立本项目：路线、状态、每日 runbook、排障手册。
 - [x] 把启动顺序写入[每日 runbook](docs/runbooks/leap-ros2-daily.md)：开 WSL → 清理旧会话 → 映射 USB → 启动 Agent → 发零速度 → 测试。
 - [x] 用 `scripts/` 下脚本固化 Ubuntu 启动、USB 映射、Agent 启动和只读状态/电池检查；Ubuntu 启动已在本机 WSL 实测，其余完成模拟验证，实车待走查。
+- [x] 新增快捷点动脚本 `scripts/move.sh`，不依赖 Nav2、TF 或雷达，用限时 `/cmd_vel` 发布验证响应并尽力补零；**2026-12-26 实车验证通过**：前进、后退、左转、右转和停车均符合预期。
 - [ ] 按[每日 runbook](docs/runbooks/leap-ros2-daily.md)（优先使用脚本）从冷启动完整走查至少一次，确认 USB 转发、Agent 连接和电池数据，并记录结果。
-- [ ] 在架空状态和落地状态各做一次低速前进 + 停车测试，记录速度、停止表现和异常。
+- [ ] 补做可重复的低速测试并记录实际时长、响应时延、位移、停止表现和异常；`move.sh` 的五个基本动作已实车通过，但尚无这些定量记录。
 - [x] 在 runbook 中说明“清屏”和“清场”的区别：`clear` 不会停止小车；残留 publisher / Agent 必须单独处理。
 - [ ] 确认车边有可立即操作的电源开关或急停方式。
 
@@ -76,9 +78,22 @@
 
 **产物**：本项目的每日 runbook + 日常脚本 + 一条已完成的实验记录。
 
+### TF 前置任务：机器人描述、原始里程计与最小避障（进行中，先于完整 Nav2）
+
+**状态：进行中**。这是为了解除完整 Nav2 的 TF 阻塞而提前做的分层验证，不改变下面的里程碑编号；它不等于 M1.4 传感器接入或 M1.7 导航已经完成。
+
+- [x] 拉取 `~/leap_ros_ws`，先编译 `leap_interfaces`，再编译 `chuyun_description`；本次只验证这两个包。
+- [x] 启动 `ros2 launch chuyun_description display.launch.py`，RViz2 模型正常显示；`ros2 run tf2_tools view_frames` 可见 `base_footprint → base_link → 轮子、激光雷达、IMU、相机、超声波、电池、底盘等 link`。URDF 与 `robot_state_publisher` 已工作。
+- [ ] **P0**：只读确认 `/odom` 是否有数据，检查 `chuyun_bringup` 的 launch 是否已包含里程计 TF 发布节点。现状：尚未确认，不能写成驱动已确认没有。
+- [ ] **P1–P2**：若上游已有则复用 `chuyun_bringup`；否则用最小 Python 节点订阅 `/odom`，发布 `odom → base_footprint` 动态 TF，再用 `view_frames` 验证 `odom → base_footprint → base_link → laser_frame / imu_link / ...`。现状：动态 TF 发布节点尚未实现，不能重复发布同一变换。
+- [ ] **P3**：确认 `/scan` 有数据并在 RViz2 显示，做最小“前方 30 cm 障碍 → 停车/后退”闭环。现状：`/scan` 数据未确认，最小闭环节点尚未实现或实车验证。
+- [ ] **P4**：动态 TF、`/scan` 与低速最小闭环均验证后，再启动完整 Nav2。现状：早期试跑因无 `odom` TF 失败，`controller_server` 报 `Timed out waiting for transform from base_link to odom` 和 `Invalid frame ID "odom" ... frame does not exist`，暂不反复重启完整 Nav2。
+
+**必须区分的两层**：RViz2 模型可见或 URDF 的 `base_footprint → base_link → ...` 能查询，只说明描述骨架已发布；没有 `odom → base_footprint` 的动态关系，不能直接点到点导航。`/odom`、上游 bringup 与传感器驱动仍需实测，检查命令见[每日 runbook 第 9 节](docs/runbooks/leap-ros2-daily.md)。
+
 ### M1.4 传感器接入：激光雷达与 IMU
 
-**状态：未开始**
+**状态：进行中（仅完成 URDF/静态 TF 前置，传感器数据与驱动尚未验证）**
 
 目标：让传感器数据稳定进入 ROS 2，先只验证“看得到、频率对、数据合理”，不急着接入导航。
 
@@ -86,7 +101,7 @@
 - [ ] 接入激光雷达，确认 `/scan` 有持续数据，检查频率、量程和异常读数。
 - [ ] 记录 IMU 型号、接口和数据发布方式，确认 `/imu` 有持续数据。
 - [ ] 检查 IMU 的坐标轴、朝向和量纲，记录安装方向。
-- [ ] 用 `tf2_tools view_frames` 或等价方式查看 TF 树，确认传感器坐标系关系明确。
+- [x] 用 `tf2_tools view_frames` 查看 URDF 中的坐标系：已见 `laser_frame`、`imu_link` 等 frame 挂在 `base_link` 下。这只是静态坐标关系，不代表雷达/IMU 驱动已运行、Topic 有数据或安装外参已校准。
 - [ ] 把传感器启动步骤补进每日 runbook。
 
 **过关条件**：两个传感器至少能稳定运行 5 分钟；能说出各自 Topic、消息类型、频率、坐标系和启动命令；异常时能分层定位到 USB、驱动、Topic 或数据内容。
@@ -98,6 +113,8 @@
 **状态：未开始**
 
 目标：理解轮式里程计与 IMU 如何融合，建立可信的 `odom → base_link`。
+
+**前置依赖**：先用原始里程计确认 `/odom` 数据与动态 TF，并完成 M1.4 的传感器数据验证；不跳过原始链路直接用 EKF 掩盖问题。
 
 - [ ] 记录原始轮式里程计的表现，做一段直线/转向测试并记录漂移。
 - [ ] 用 `robot_localization` 配置 EKF，融合里程计与 IMU。
@@ -121,9 +138,11 @@
 
 ### M1.7 导航：Nav2
 
-**状态：未开始**
+**状态：未开始（早期试跑未通过，暂缓）**
 
 目标：在已知地图上完成从 A 到 B 的点到点导航。
+
+**暂缓原因与恢复条件**：2026-12-26 直接试跑完整 Nav2 时，`controller_server` 报 `Timed out waiting for transform from base_link to odom` 和 `Invalid frame ID "odom" ... frame does not exist`，当时 TF 树为空，后续 URDF 启动也只有 `base_footprint → base_link → ...`，仍缺 `odom → base_footprint`。先完成上方 TF 前置任务和最小避障闭环，再重新启动 Nav2；不要靠反复重启掩盖缺失的 TF。
 
 - [ ] 配置并启动 Nav2，检查生命周期节点、地图、TF 和 costmap。
 - [ ] 下发目标点，让小车在无手动 `/cmd_vel` 干预下到达目标。
@@ -134,9 +153,11 @@
 
 ### M1.8 最小闭环：前方 30 cm 障碍 → 停车 → 后退
 
-**状态：未开始**
+**状态：未开始（最小安全闭环提前到完整 Nav2 之前）**
 
 目标：交付第一个有物理反馈的完整闭环。这个闭环最好有独立的近场安全逻辑，而不是完全依赖 Nav2 的行为树。
+
+**执行顺序**：先确认 `/scan` 有数据并在 RViz2 显示，再用低速、软质障碍验证“前方 30 cm → 停车/后退”最小闭环，通过后才回到完整 Nav2。现在尚未实现或实车验证。
 
 - [ ] 设计状态机：前进 → 检测障碍 → 停车 → 后退 → 停车/等待。
 - [ ] 读取激光雷达正前方扇区数据，设定可配置的障碍阈值（起始值 30 cm）。
@@ -295,3 +316,4 @@
 | 日期 | 变更 |
 | --- | --- |
 | 2026-12-23 | 将原始交接文档整理为项目：固化路径一 M1.1–M1.9、路径二 M2.1–M2.5、路径三 M3.1–M3.5 与总过关条件。 |
+| 2026-12-26 | 实车验证 `move.sh` 五种基本命令；拉取 `~/leap_ros_ws` 并只编译 `leap_interfaces`、`chuyun_description`，URDF/静态 TF 可见。完整 Nav2 试跑因缺 `odom → base_footprint` 动态 TF 失败，确认 `/odom` 与 `chuyun_bringup` 待办；调整执行顺序为原始动态 TF → `/scan` → 最小停车/后退闭环 → 完整 Nav2，任务优先级记入本节，不改变原里程碑编号与过关标准。 |

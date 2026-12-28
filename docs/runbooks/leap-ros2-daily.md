@@ -1,8 +1,8 @@
 # LEAP ROS 2 小车：每日 bring-up 与安全测试
 
-> 适用环境：Windows + WSL2 `Ubuntu-24.04` + ROS 2 Jazzy + `~/microros_ws` + usbipd-win。
+> 适用环境：Windows + WSL2 `Ubuntu-24.04` + ROS 2 Jazzy + `~/microros_ws` + usbipd-win；第 9 节的机器人描述使用 `~/leap_ros_ws`。
 >
-> 文档状态：手动命令来自已跑通链路；`start_ubuntu.bat` 已在本机 WSL 实测，其余日常脚本已通过模拟验证，但尚未实车走查。补齐“冷启动 → 零速度 → 测试 → 收尾”后再更新本文和 STATUS。
+> 文档状态（2026-12-26）：手动控制、`start_ubuntu.bat` 和 `move.sh` 的实车基本动作已验证；`attach_leap_usb.bat`、`start_agent.sh`、`check_leap_status.sh` 仍为本地/模拟验证，整套实车冷启动走查未完成。当天已实机验证机器人模型和静态 TF；`/odom`、`chuyun_bringup`、动态 TF、`/scan` 与最小避障仍是待办，按验证范围区分。
 >
 > 相关文档：[项目状态](<../../STATUS.md>) · [故障排查](leap-ros2-troubleshooting.md) · [实验记录模板](<../templates/session-log.md>)
 
@@ -25,7 +25,7 @@
 
 ## 日常推荐：用脚本连接、检查和快捷点动
 
-> 验证范围：`start_ubuntu.bat` 已在本机通过 `cmd.exe` 实测启动 `Ubuntu-24.04`、进入仓库根目录、透传退出码，并验证帮助、名称校验和无效发行版提示；`attach_leap_usb.bat` 通过模拟 `usbipd` 场景验证；Agent 脚本通过语法、帮助和无设备检查；状态脚本通过模拟 `BatteryState` 与 `/odom` 数据验证；`move.sh` 通过 `bash -n`、参数校验和模拟 `ros2` 发布测试，覆盖五个命令、默认值与环境变量覆盖、安全上限、发布异常以及 SIGINT/SIGTERM 时补零。`start_ubuntu.bat` 尚未在资源管理器双击和真实交互窗口里人工走查，其余脚本**尚未在实车上完成整套冷启动走查**，`move.sh` 也尚未向实车发布过速度命令。首次实车跑通后，请把结果记录到 STATUS 和实验记录，并更新这里的验证状态。
+> 验证范围：`start_ubuntu.bat` 已在本机通过 `cmd.exe` 实测启动 `Ubuntu-24.04`、进入仓库根目录、透传退出码，并验证帮助、名称校验和无效发行版提示；`attach_leap_usb.bat` 通过模拟 `usbipd` 场景验证；Agent 脚本通过语法、帮助和无设备检查；状态脚本通过模拟 `BatteryState` 与 `/odom` 数据验证；`move.sh` 通过 `bash -n`、参数校验和模拟 `ros2` 发布测试，覆盖默认值与环境变量、安全上限、发布异常以及 SIGINT/SIGTERM 补零。**2026-12-26 实车验证 `move.sh` 的 `forward`、`backward`、`left`、`right`、`stop`，动作方向和停车均符合预期**；实际时长、位移、时延和长时间稳定性尚无定量记录，故障注入测试不等同于实车验证。`start_ubuntu.bat` 尚未在资源管理器双击和真实交互窗口里人工走查；`attach_leap_usb.bat`、`start_agent.sh`、`check_leap_status.sh` 仍**尚未在实车上完成整套冷启动走查**。补齐后请把结果记录到 STATUS 和实验记录，并更新这里的验证状态。
 >
 > `start_ubuntu.bat`、`attach_leap_usb.bat`、`start_agent.sh` 和 `check_leap_status.sh` 不会清理旧的 `/cmd_vel` publisher，也不会自动发速度或停车。`move.sh` 只在你显式运行时发布 `/cmd_vel`；运动结束、发布失败或中断时会尽力补发一次零速度，但不清理旧 publisher，也不能保证实际停车。请先按第 0 节清场，Agent 连接后再按第 5 节发零速度。
 
@@ -83,7 +83,7 @@
    bash scripts/move.sh forward 0.5
    ```
 
-   还可使用 `backward`、`left`、`right`、`stop`。脚本会自己加载 ROS 2 环境；默认线速度 `0.2` m/s、角速度 `1.0` rad/s、时长 `0.5` 秒、发布频率 `10` Hz。完整用法、参数上限、环境变量覆盖、手动回退和异常处理见第 7 节。`move.sh` 只在你显式运行时发布 `/cmd_vel`，并尽力在结束时补零；它不替代清场或物理断电。
+   还可使用 `backward`、`left`、`right`、`stop`。脚本会自己加载 ROS 2 环境；默认线速度 `0.2` m/s、角速度 `1.0` rad/s、时长 `0.5` 秒、发布频率 `10` Hz。2026-12-26 这些基本动作与停车已在实车验证；定量响应与故障边界仍待实测。完整用法、参数上限、环境变量覆盖、手动回退和异常处理见第 7 节。`move.sh` 只在你显式运行时发布 `/cmd_vel`，并尽力在结束时补零；它不替代清场或物理断电。
 
 ## 0. 清场：关闭旧会话
 
@@ -249,7 +249,7 @@ bash scripts/move.sh stop
 | `ANGULAR_SPEED` | 1.0 rad/s | `(0, 2.0]` | 只影响并校验 `left` / `right` |
 | `RATE` | 10 Hz | 1–50 的整数 | 运动期间的发布频率 |
 
-运动期间脚本用 `timeout` 限时循环发布 `/cmd_vel`（默认 10 Hz），到时退出后补发一次零速度；正常结束、发布异常或收到 `Ctrl+C` / `SIGTERM` 时都会尝试补零，最多等待 5 秒。补零失败会报错并返回非零状态，此时立即切断小车电源并检查 Agent、ROS 2 和 `/cmd_vel` 链路。脚本不会结束其他 publisher，也不能保证小车实际停下；异常时仍先物理断电。当前只完成本地语法和模拟 `ros2` 发布验证，**尚未向实车发过速度命令**；首次实车测试请先架空车轮。
+运动期间脚本用 `timeout` 限时循环发布 `/cmd_vel`（默认 10 Hz），到时退出后补发一次零速度；正常结束、发布异常或收到 `Ctrl+C` / `SIGTERM` 时都会尝试补零，最多等待 5 秒。补零失败会报错并返回非零状态，此时立即切断小车电源并检查 Agent、ROS 2 和 `/cmd_vel` 链路。脚本不会结束其他 publisher，也不能保证小车实际停下；异常时仍先物理断电。2026-12-26 **实车基本验证通过**：`forward`、`backward`、`left`、`right`、`stop` 的动作方向和停车符合预期。实际持续时间、位移、响应时延、不同地面/电量下的重复性、中断或补零失败时能否安全停车仍待定量记录或故障演练；首次在新环境使用或改动脚本后仍先架空车轮。
 
 ### 手动点动（脚本失败时的回退）
 
@@ -295,6 +295,119 @@ ros2 topic pub --once /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.0}, angul
 
 6. 记录本次结果（用了哪条命令、观察到了什么、有没有异常）。模板见[实验记录模板](<../templates/session-log.md>)。
 
+## 9. 模型、URDF 与静态 TF 检查（2026-12-26 已实机通过）
+
+这一节承接完整 Nav2 试跑中的 TF 报错，先验证机器人描述和原始里程计。它只涉及模型显示、坐标变换和只读检查；不代替运动测试的安全底线。以下“已实机验证”只覆盖模型显示、静态 TF 和两个包的构建，**不把后续 P0–P4 待办写成已通过**。
+
+### 9.1 已验证：先编译接口，再编译描述
+
+`~/leap_ros_ws` 是独立于本项目仓库的 WSL 工作空间，说明见[环境记录](../setup/environment.md)。本次从上游仓库 `https://github.com/czu963889306-dev/leap_ros_ws.git` 拉取后，只按下面顺序编译两个包；上游 commit 与其他包的可用性尚未归档。
+
+```bash
+git clone https://github.com/czu963889306-dev/leap_ros_ws.git ~/leap_ros_ws
+source /opt/ros/jazzy/setup.bash
+cd ~/leap_ros_ws
+colcon build --packages-select leap_interfaces
+source install/setup.bash
+colcon build --packages-select chuyun_description
+source install/setup.bash
+ros2 pkg list | grep -E "leap_interfaces|chuyun_description"
+```
+
+`chuyun_description` 依赖 `leap_interfaces`；先构建并 source 后者，再构建前者。只看到 ROS 自带包或第一次就同时编译两个包，可能因接口包尚未生成而失败。`chuyun_bringup` 等其余包本次未编译、未验证。
+
+### 9.2 已验证：模型可显示，静态 TF 非空
+
+终端 A：
+
+```bash
+source /opt/ros/jazzy/setup.bash
+source ~/leap_ros_ws/install/setup.bash
+ros2 launch chuyun_description display.launch.py
+```
+
+当天结果：RViz2 模型正常显示。另开一个已加载同一工作空间的 WSL 终端 B：
+
+```bash
+source /opt/ros/jazzy/setup.bash
+source ~/leap_ros_ws/install/setup.bash
+ros2 run tf2_tools view_frames
+```
+
+当天从 `view_frames` 看到的坐标关系（按交接整理为树形文本，并非原始生成文件）：
+
+```text
+base_footprint
+└── base_link
+    ├── left_wheel_link
+    ├── right_wheel_link
+    ├── laser_frame
+    ├── imu_link
+    ├── camera_link
+    ├── ultrasonic_link
+    ├── battery_link
+    ├── chassis_link
+    ├── controller_link
+    ├── drive_wheels_link
+    ├── caster_link
+    └── tt_motor_link
+```
+
+这说明 `robot_state_publisher` 和 URDF 已工作：模型可见、部件之间有静态坐标关系。但 TF 的根是 `base_footprint`，**没有 `odom → base_footprint` 的动态关系**。`laser_frame`、`imu_link` 出现只说明 URDF 定义了 frame，不能推出激光雷达/IMU 驱动已启动、`/scan` 或 `/imu` 有数据、坐标轴与外参已校准。
+
+早期完整 Nav2 试跑时，`controller_server` 实测报：
+
+```text
+Timed out waiting for transform from base_link to odom
+Invalid frame ID "odom" ... frame does not exist
+```
+
+当时 TF 树为空；现在模型树已通，但动态 `odom` 关系仍缺失。排查顺序是先确认原始里程计与上游 bringup，而不是先调导航参数或反复重启完整 Nav2。完整 Nav2 的具体启动命令当次未归档，不在此处写成已验证步骤。
+
+### 9.3 P0：确认 `/odom` 与 `chuyun_bringup`（待执行）
+
+在加载了 `~/leap_ros_ws` 覆盖层的终端执行只读检查：
+
+```bash
+ros2 topic list -t
+ros2 topic info /odom -v
+ros2 topic echo /odom --once
+cat ~/leap_ros_ws/chuyun_bringup/launch/chuyun_bringup.launch.py
+```
+
+- 记录 `/odom` 是否存在、有没有发布者与订阅者、消息类型、是否实际输出、数值是否合理。**尚未确认是否持续发布**；`echo --once` 一直等待时用 `Ctrl+C`，不要据此编造数据。
+- 检查 `chuyun_bringup.launch.py` 是否已经包含里程计或 TF 发布节点。当前只是待查看的文件，**不能断言上游已有或没有**。可搜索 `odom`、`tf`、`robot_state_publisher` 等关键字，并结合 `ros2 topic info -v` 与 `view_frames` 验证，不只看 launch 文件名字。
+
+### 9.4 P1–P2：复用或补齐动态 TF，再验证完整树（待执行）
+
+- **若上游 bringup 已提供所需节点**：优先复用它，避免另写节点重复发布 `odom` 变换。当前尚未验证 `chuyun_bringup` 能构建；确认包可构建后再尝试其 bringup 启动，例如（仅示意，**未实机验证**）：
+
+  ```bash
+  ros2 launch chuyun_bringup chuyun_bringup.launch.py
+  ```
+
+  先看实际 launch 参数与节点清单，避免同时重复启动冲突的模型/传感器节点；若与 `chuyun_description display.launch.py` 重复，只保留一套 `robot_state_publisher` 和同一 TF 的唯一发布者。
+- **若上游没有提供发布者**：计划在仓库 `experiments/01-leap-ros2/` 中放置最小 Python 节点，订阅 `/odom`，把原始位姿/速度转换为 TF 并发布 `odom → base_footprint`。**该节点目前尚未实现，也没有实车通过记录。** 先以 P0 确认的消息类型和语义为准：若已经是带位姿的 Odometry 就以时间戳对齐其 pose；若只是 Twist 速度，则需要在节点内按时间积分得到位姿，不能把速度直接当成变换。还要注意 frame 命名、时间戳、积分漂移以及不可与上游重复发布；不要先写死参数假定原始里程计完美。
+- 补齐后启动所需节点，再运行 `ros2 run tf2_tools view_frames`，目标是看到 `odom → base_footprint → base_link → laser_frame / imu_link / ...` 全部连通。只有实测查看后才能把 P1–P2 勾为完成；本文件更新时间点仍是“动态 TF 缺失”。
+
+### 9.5 P3：确认 `/scan`，做最小避障闭环（待执行）
+
+TF 链补齐后，先只验证激光雷达数据，再实现最小近场安全逻辑；这些都应先于重新跑完整 Nav2。
+
+```bash
+ros2 topic list -t
+ros2 topic echo /scan --once
+ros2 topic hz /scan
+```
+
+- 检查 `/scan` 是否存在、消息类型、是否持续有数据、频率/量程/角度是否符合预期；在 RViz2 添加 LaserScan 显示并选择实际话题与可用 Fixed Frame，确认方向和数据合理。当前这些尚未确认。
+- 最小闭环节点尚未实现或实车验证。计划读取正前方扇区，设置起始阈值 30 cm，低速、用软质障碍验证“检测到障碍 → 停车 → 按设计后退 → 停车/等待”。不要用手或身体阻挡，也不要在没有低速停车/断电保证前实跑。
+- 记录检测到发布零速度的延迟、实际刹停距离、误触发与漏触发；若低速刹停距离超过阈值，应降速或提前触发，而不是只改阈值掩盖问题。
+
+### 9.6 P4：最后再回到完整 Nav2（暂缓）
+
+只有完整 TF、`/scan` 数据、原始里程计与最小停车/后退闭环有实车证据后，才重新启动完整 Nav2，检查 `controller_server` 不再报 `odom` 缺失，再做低速导航测试。当前状态是**早期试跑失败、暂缓**，不是导航已可用。最新进展与证据缺口同步在 [STATUS](../../STATUS.md) 和[本次实验记录](../journal/2026-12-26-first-motion-and-static-tf.md)。
+
 ## 一页 Checklists
 
 **启动前**
@@ -323,12 +436,20 @@ ros2 topic pub --once /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.0}, angul
 - [ ] 小车已断电
 - [ ] 已记录本次结果
 
+**调试 URDF / TF 时增加**
+
+- [ ] 已加载 `/opt/ros/jazzy/setup.bash` 与 `~/leap_ros_ws/install/setup.bash`
+- [ ] 已确认 TF 发布者唯一，没有重复的 `robot_state_publisher` 或重复 `odom` 变换
+- [ ] 若 `view_frames` 中已有 `odom → base_footprint → base_link → ...`，再做导航；只看到模型树不算通过
+
 ## 待补充
 
 - 激光雷达、IMU 的启动步骤。
 - EKF、SLAM、Nav2 的启动顺序和安全检查。
 - 30 cm 障碍急停闭环的测试步骤。
-- 实车验证四个机器人侧日常脚本：USB 映射（UAC bind、默认 WSL 转发）、Agent 启动、状态检查和电池显示，以及 `move.sh` 在架空车轮时的点动方向、实际时长与响应、补零停车；当前仅本地/模拟验证，并记录结果。
+- 继续实车走查 `attach_leap_usb.bat`（UAC bind、默认 WSL 转发）、`start_agent.sh`、`check_leap_status.sh` 和电池显示；当前仍为本地/模拟验证。`move.sh` 基本动作已实车通过，还需补实际时长、位移、响应、重复性和中断/补零失败的定量或故障记录。
 - 在资源管理器双击 `start_ubuntu.bat`，在真实交互终端窗口中人工确认使用体验（当前仅通过 `cmd.exe` 自动化验证）。
 - 确认 `/battery_state` 的实车电量、电压字段是否有效，以及刷新周期和低电量表现。
+- 归档 `~/leap_ros_ws` 上游 commit、原始构建日志脱敏摘要和实际 `view_frames` 图；当前只有交接的模型/静态树结果，P0 的 `/odom` 与 `chuyun_bringup` 仍未确认。
+- 补 `/odom` 原始数据/动态 TF 实车证据、`/scan` 与 `/imu` 数据验证；动态 TF 发布节点、30 cm 最小障碍停车/后退节点和完整 Nav2 恢复步骤均尚未实现或尚未验证。
 - 完整流程（脚本或手动）冷启动验证后，把结果和日期记录到 [STATUS.md](<../../STATUS.md>) 和实验记录。
