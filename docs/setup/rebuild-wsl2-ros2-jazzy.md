@@ -2,7 +2,7 @@
 
 > 适用场景：在新电脑上从零重建 Windows + WSL2 上位机环境。
 >
-> 来源：根据 2026-12-26 新电脑实际配置流程总结（最终版 v3）整理。
+> 来源：根据 2026-12-26 新电脑实际配置流程总结（最终版 v3）整理；2026-12-29 按实机进展更新第 12 节、速查表与验收清单（`chuyun_bringup`、完整 TF、`/odom`、`/scan` 首次验证，未验收边界不变）。
 >
 > 相关文档：[环境与重建记录](environment.md) · [每日 runbook](<../runbooks/leap-ros2-daily.md>) · [故障排查](<../runbooks/leap-ros2-troubleshooting.md>) · [项目状态](<../../STATUS.md>)
 
@@ -343,7 +343,7 @@ ros2 topic echo /odom --once
 ros2 topic echo /imu --once
 ```
 
-以实际固件发布的话题为准；如果某个话题不存在或一直无数据，先回到 Agent 和串口层排查，不要继续做运动测试。
+以实际固件发布的话题为准；如果某个话题不存在或一直无数据，先回到 Agent 和串口层排查，不要继续做运动测试。这里的 `/imu` 是通用只读检查项；2026-12-29 的 `chuyun_bringup` 预置 EKF 配置以 IMU 为输入，但独立 `/imu` 话题的数值/频率/轴向/外参尚未归档验证，不能仅凭配置推断该话题一定已发布或已验收。
 
 ### 10.1 安全运动测试
 
@@ -378,23 +378,28 @@ ros2 topic pub /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.0}, angular: {z:
 | `Serial port not found` 或 `/dev/ttyUSB0` 消失 | 重新执行 `usbipd attach`，再确认 WSL 中的 `/dev/ttyUSB0` |
 | Agent 一直等待 | 确认串口和波特率后，按 ESP32 的 EN 复位键重试 |
 | 小车一上电就走 | 先确保物理安全和旧发布源已清理，按安全流程先发零速度；异常时先切断电源 |
-| RViz2 发热或占用过高 | 把 Frame Rate 调到 10–15，关闭不必要的显示项 |
+| RViz2 发热或占用过高 | 把 Frame Rate 调到 10–15，关闭不必要的显示项，验证完关闭 RViz2；若同时开 TF 后模型成“管子”，先取消 TF 显示并读故障排查第 17 条，不要先重装 URDF |
 | 每次拔插 USB 或重启 WSL 后串口不可用 | 必须重新执行 `usbipd attach` |
-| 直接编译 `chuyun_description` 失败或找不到 `leap_interfaces` | 先在 `~/leap_ros_ws` 构建 `leap_interfaces` 并 source，再构建 `chuyun_description`，见第 12 节 |
-| Nav2 `controller_server` 报 `odom` 不存在或等待 `base_link` 到 `odom` 超时 | 先分层查 TF：URDF 静态树有数据但缺 `odom → base_footprint`；按第 12 节及[每日 runbook 第 9 节](<../runbooks/leap-ros2-daily.md>)，先确认 `/odom` 和上游 bringup，再补动态 TF 与 `/scan` |
+| 直接编译 `chuyun_description` 失败或找不到 `leap_interfaces`，或需要 bringup | 先在 `~/leap_ros_ws` 构建 `leap_interfaces` 并 source，再构建 `chuyun_description`；bringup 及依赖用 `colcon build --packages-up-to chuyun_bringup`，加载覆盖层后启动 `chuyun_bringup.launch.py`，见第 12 节 |
+| Nav2 报 `odom` 不存在或等待 `base_link` 到 `odom` 超时 | 若只启动描述包则缺 `odom → base_footprint`；2026-12-29 已确认 `chuyun_bringup` 的预置 EKF 提供完整 TF。先按第 12 节确认 bringup 正在运行且未重复发布，查 `view_frames`、`/odom`、日志与发布者；不要自写重复 TF。早期阻塞已解除，但修复后完整 Nav2 尚未正式验收，先做最小安全闭环 |
 
 更多日常故障的分层定位见[故障排查](<../runbooks/leap-ros2-troubleshooting.md>)。
 
-## 12. 可选：编译 `leap_ros_ws` 并检查 URDF / 静态 TF
+## 12. 可选：恢复 `~/leap_ros_ws`、启动 `chuyun_bringup` 并验证 TF 与感知（2026-12-29 更新）
 
-这一节是 2026-12-26 为解除 Nav2 的 TF 阻塞而做的机器人描述前置验证，**不是每次仅手动点动都必需的步骤**。只编译并验证下面两个包，不把其他包或完整导航当成已完成。
+这一节用于需要机器人模型、状态估计、雷达/里程计或导航的环境；**不是每次仅手动点动都必需**。2026-12-26 首次验证了描述包、RViz2 模型与静态树；2026-12-29 实机增量构建并启动 `chuyun_bringup`，预置 EKF 补齐完整动态 TF，`/odom`、`/scan` 首次确认有数据。早期“缺 `odom → base_footprint`”的阻塞已解除；**SLAM、完整 Nav2、最小避障闭环、原始/融合 EKF 对比、IMU 独立数据/安装外参和长期稳定性尚未验收**，见[每日 runbook 第 9 节](<../runbooks/leap-ros2-daily.md>)及 [2026-12-29 记录](<../journal/2026-12-29-bringup-tf-odom-scan.md>)。
 
-在 WSL 中执行（工作空间用 `~/` 占位，公开机器不记录真实用户名）：
+### 12.1 拉取工作空间并按已验证顺序构建
+
+WSL 中操作；不要放到 `/mnt/c` 或项目文档仓库里。上游地址为 `https://github.com/czu963889306-dev/leap_ros_ws.git`，上游 commit、原始构建日志/警告未归档，下列脚本可构建不代表干净环境的所有包都已回归。
+
+**首次（2026-12-26 已验证）**先构建接口，再构建描述包：
 
 ```bash
+cd ~
 git clone https://github.com/czu963889306-dev/leap_ros_ws.git ~/leap_ros_ws
-source /opt/ros/jazzy/setup.bash
 cd ~/leap_ros_ws
+source /opt/ros/jazzy/setup.bash
 colcon build --packages-select leap_interfaces
 source install/setup.bash
 colcon build --packages-select chuyun_description
@@ -402,35 +407,93 @@ source install/setup.bash
 ros2 pkg list | grep -E "leap_interfaces|chuyun_description"
 ```
 
-先 `leap_interfaces`、再 `chuyun_description`，每步构建后都 source 覆盖层；顺序颠倒可能因接口包尚未生成而失败。本次上游 commit、原始构建日志与其他包状态未归档。
-
-启动模型与查看 TF（终端 A 启动模型，终端 B 查询；两者都加载相同环境）：
+先 `leap_interfaces` 后 `chuyun_description`；每步之后加载 `install/setup.bash`，否则可能找不到刚生成的接口包。已有同日工作空间时不用重复 clone，直接执行下面这次验证过的增量构建命令：
 
 ```bash
-# 终端 A
 source /opt/ros/jazzy/setup.bash
-source ~/leap_ros_ws/install/setup.bash
-ros2 launch chuyun_description display.launch.py
+cd ~/leap_ros_ws
+colcon build --packages-up-to chuyun_bringup
+source install/setup.bash
+ros2 pkg list | grep -E "leap_interfaces|chuyun_description|chuyun_bringup|chuyun_joy"
+```
 
-# 终端 B
+`chuyun_bringup` 依赖 `chuyun_joy`、`chuyun_joy_teleop`，`--packages-up-to chuyun_bringup` 一次构建 bringup 及所需依赖。2026-12-29 交接确认构建完成、上述包可见；这不等于所有上游包、固件或导航都已验证。
+
+### 12.2 启动 bringup（模型 + 预置 EKF + TF）
+
+在 WSL 终端 A 中加载同一 `~/leap_ros_ws` 覆盖层并运行：
+
+```bash
+cd ~/leap_ros_ws
+source /opt/ros/jazzy/setup.bash
+source install/setup.bash
+ros2 launch chuyun_bringup chuyun_bringup.launch.py
+```
+
+交接确认该 launch 包含：
+
+- `display.launch.py`（URDF / `robot_state_publisher`）；
+- `ekf_input_adapter`（传感器协方差）；
+- `ekf_filter_node`（`robot_localization`，融合轮式里程计 + IMU，发布 `odom → base_footprint`）；
+- `gamepad_node` / `joy_teleop_node`（无手柄时会重连，不影响核心 TF）。
+
+当前完整 TF 由该 bringup 提供，不需要按初版计划自己写动态 TF 节点；不要同时再单独启动 `chuyun_description display.launch.py`，也不要重复启动第二个 `robot_state_publisher` / EKF。启动后尽量保持 bringup 运行，导航/建图/可视化都依赖它。
+
+### 12.3 确认完整 TF
+
+在另一个已加载 ROS 2 与 `~/leap_ros_ws/install/setup.bash` 的 WSL 终端 B 中运行：
+
+```bash
 source /opt/ros/jazzy/setup.bash
 source ~/leap_ros_ws/install/setup.bash
 ros2 run tf2_tools view_frames
 ```
 
-2026-12-26 重建检查时已实机看到 RViz2 模型正常显示，`view_frames` 不再是空树：
+2026-12-29 交接看到的完整关系（为便于阅读整理的示意，不是原始 `view_frames` 输出；原图未归档）：
 
 ```text
-base_footprint
-└── base_link
-    ├── left_wheel_link / right_wheel_link
-    ├── laser_frame / imu_link / camera_link / ultrasonic_link / battery_link
-    └── chassis_link / controller_link / drive_wheels_link / caster_link / tt_motor_link
+odom
+└── base_footprint
+    └── base_link
+        ├── left_wheel_link / right_wheel_link
+        ├── laser_frame / imu_link / camera_link / ultrasonic_link
+        ├── battery_link / chassis_link / controller_link
+        └── drive_wheels_link / caster_link / tt_motor_link
 ```
 
-（上面为便于阅读合并了同类分支的示意，逐项清单见每日 runbook 第 9 节。）这只证明 `robot_state_publisher` 与 URDF 已工作。**动态 TF 尚未补齐**：根是 `base_footprint`，尚无 `odom → base_footprint`；`/odom` 是否有数据、`chuyun_bringup.launch.py` 是否已有 TF 发布节点、`/scan` 是否可用仍待确认。直接试跑完整 Nav2 时 `controller_server` 实测报 `Timed out waiting for transform from base_link to odom` 与 `Invalid frame ID "odom" ... frame does not exist`，所以先不要反复重启完整 Nav2。
+`odom → base_footprint` 约 29 Hz，为预置 `ekf_filter_node` 发布的动态边；后面是 `base_link` 及各轮、传感器、底盘等静态关系。2026-12-26 只看到 `base_footprint → base_link → ...` 的旧状态已过时。出现完整树说明 TF 前置打通，不等于定位精度、SLAM 或 Nav2 验收通过；实际生成文件和所有边的频率/抖动尚未归档。
 
-下一步顺序：**P0** 用 `ros2 topic info /odom -v`、`ros2 topic echo /odom --once` 并查看 `~/leap_ros_ws/chuyun_bringup/launch/chuyun_bringup.launch.py`；**P1–P2** 若上游已有发布者则复用，否则写最小节点订阅 `/odom` 发布 `odom → base_footprint`（先确认消息是位姿还是速度，节点当前未实现，避免重复发布），再用 `view_frames` 验证完整树；**P3** 确认 `/scan`，先做低速软障碍“前方 30 cm → 停车/后退”；**P4** 最后再回到完整 Nav2。详细命令、边界与安全要求见[每日 runbook 第 9 节](<../runbooks/leap-ros2-daily.md>)及[故障排查第 15、16 条](<../runbooks/leap-ros2-troubleshooting.md>)。
+### 12.4 RViz2 检查与资源控制
+
+- Fixed Frame 设 `odom`，Add → RobotModel、TF 并检查状态；交接报告 RobotModel 的 Status 正常，说明 URDF / mesh 可加载。
+- 同时勾选 TF 时模型一度显示成“管子”，取消勾选 TF 后恢复正常；根因没有定论，交接推测为 WSL2 软件渲染下同时渲染 RobotModel 与 TF 的刷新/资源竞争，不代表核心 TF 丢失，不要先重装 URDF。
+- TF 仅在需要时勾选，把 Frame Rate 调到 10–15，关闭不必要显示项；验证完即可关闭 RViz2，需要时再开，减少 WSL2 软件渲染负载和发热。交接未报告或归档 RViz2 LaserScan 显示、性能指标或复现视频。
+- 日常故障分层见[故障排查第 14、17 条](<../runbooks/leap-ros2-troubleshooting.md>)。
+
+### 12.5 只读检查 `/odom` 与 `/scan`
+
+终端 B（已加载同一覆盖层）中运行：
+
+```bash
+ros2 topic echo /odom --once
+ros2 topic list | grep scan
+ros2 topic hz /scan
+ros2 topic echo /scan --once
+```
+
+2026-12-29 交接结果：
+
+- `/odom`：`frame_id: odom`、`child_frame_id: base_link`，pose/twist 有数据。这是消息头，TF 链仍为 `odom → base_footprint → base_link`；持续频率、原始漂移、EKF 输入/输出/参数与融合收益未归档。
+- `/scan`：话题存在，约 10 Hz；`frame_id: laser_frame`、`angle_min: 0.0`、`angle_max: ~6.2657`、`angle_increment: ~0.01745`、`range_min: ~0.02`、`range_max: 12.0`，数据正常。原始测距数组、异常样本、至少 5 分钟连续记录和正前方扇区映射未归档。
+- `/imu`：预置 EKF 配置以 IMU 为输入，但没有独立话题频率/数值、轴向、安装外参或型号接口的验收记录；不能把 `imu_link` 或 EKF 配置当作 IMU 已单独验证。
+
+### 12.6 接下来做什么
+
+1. **先做最小安全闭环（M1.8）**：核对 `/scan` 正前方扇区，在低速、软质障碍下实现“前方 30 cm 触发 → 停车 → 按设计后退 → 停止/等待”。记录延迟、刹停距离、误/漏触发与失败模式；当前节点尚未实现或实车验证，只有雷达数据。先架空/确认安全条件，异常先物理断电，不用手或身体阻挡。
+2. **再正式验证 SLAM / Nav2**：早期 `controller_server` 报 `Timed out waiting for transform from base_link to odom`、`Invalid frame ID "odom" ... frame does not exist`，当时只到静态树；2026-12-29 启动 bringup 后该前置阻塞解除，但此后未正式复跑完整导航。先确认最小闭环，再低速检查生命周期、TF、costmap、建图/地图读写、定位与导航；不要反复重启或调参掩盖其他层问题。
+3. **补证据**：传感器型号/接口/供电/安装方向与外参，`/imu` 与 `/odom` 来源和频率，激光雷达与 IMU 两传感器至少 5 分钟稳定性，原始轮式里程计 vs 预置 EKF 对比，RViz2 性能/根因和 LaserScan/扇区标定。交接未提供的原始日志、图、性能数字不要写成已归档。
+
+完整命令边界见[每日 runbook 第 9 节](<../runbooks/leap-ros2-daily.md>)与[故障排查第 15–17 条](<../runbooks/leap-ros2-troubleshooting.md>)；状态见[STATUS](../../STATUS.md) 与 [ROADMAP](../../ROADMAP.md)。
 
 ## 重建验收清单
 
@@ -446,6 +509,7 @@ base_footprint
 - [ ] Agent 日志出现 `session established`、`participant created`
 - [ ] 只读确认话题和消息（按实际固件发布的 `/odom`、`/imu` 等）
 - [ ] 在安全条件下完成零速度 → 低速点动 → 零速度，并能说明异常时如何断电
-- [ ] （可选，需要机器人模型时）`~/leap_ros_ws` 按顺序编译 `leap_interfaces`、`chuyun_description`，RViz2 模型与 `view_frames` 静态树可见；动态 `odom` TF、上游 bringup 与 `/scan` 仍未确认，导航前必须先补齐并验证完整 TF
+- [x] （2026-12-26/29 已验证的恢复路径）`~/leap_ros_ws` 构建 `leap_interfaces`、`chuyun_description`，随后 `colcon build --packages-up-to chuyun_bringup`；启动 bringup 后完整 TF `odom → base_footprint → base_link → …`、`/odom` pose/twist 和约 10 Hz 的 `/scan` 均有首次实测；原始日志、上游 commit、RViz2 “管子”根因未归档
+- [ ] （在新环境继续验收）确认 `/scan` 正前方扇区与安装外参、`/imu` 独立数据/轴向、至少 5 分钟稳定性、原始轮式里程计与预置 EKF 对比；实现低速软质障碍最小停车/后退闭环后，再正式验证 SLAM 建图/地图与完整 Nav2；目前不能勾选为已通过
 
 重建完成后，日常启动、USB 映射和 Agent 启动使用 [README 的最短路径](<../../README.md#小车启动最短路径>) 或[每日 runbook](<../runbooks/leap-ros2-daily.md>)。`scripts/move.sh` 的五个基本命令已于 2026-12-26 实车验证；若在全新环境重建，仍先架空、确认方向和停车条件，并保留其他脚本尚未整套实车走查的边界。环境事实和镜像踩坑摘要见[环境与重建记录](environment.md)。

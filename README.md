@@ -6,13 +6,13 @@
 
 **核心原则**：做通最小闭环，再往上叠；先固定流程，再增加能力；每个阶段都要有可验证的产物。
 
-> **当前阶段：路径一 · M1.3 日常操作与安全基线（进行中）**
+> **当前阶段：路径一 · M1.3 日常操作与安全基线（进行中）＋ M1.4 传感器接入（进行中）**
 >
-> 已打通 WSL2 + ROS 2 Jazzy + micro-ROS 链路，`/cmd_vel` 手动运动和 `scripts/move.sh` 的实车点动（前进、后退、左右转、停车）均已验证。已拉取并部分编译 `~/leap_ros_ws`，`chuyun_description` 的 RViz2 模型可显示，URDF/静态 TF 可发布。
+> 已打通 WSL2 + ROS 2 Jazzy + micro-ROS 链路，`/cmd_vel` 手动运动和 `scripts/move.sh` 的实车点动（前进、后退、左右转、停车）均已验证。`~/leap_ros_ws` 已构建 `chuyun_bringup` 及依赖并启动：预置 EKF 发布 `odom → base_footprint`（约 29 Hz），`view_frames` 已看到完整 TF 树；`/odom` 有 pose/twist 数据，`/scan` 约 10 Hz、`frame_id: laser_frame`。RViz2 的 RobotModel/TF 也已检查。
 >
-> **当前缺口**：TF 根节点是 `base_footprint`，尚无 `odom → base_footprint` 动态 TF；`/odom` 数据和 `chuyun_bringup` 仍待确认，完整 Nav2 暂不可用。下一步先补动态 TF，再验证 `/scan`、最小避障闭环，最后回到 Nav2。
+> **当前缺口**：“障碍触发停车/后退”的最小安全闭环尚未实现或实车验证；IMU 独立数据与外参、EKF 对比实验、SLAM 和 Nav2 正式运行也尚未完成。早先 Nav2 等待 `odom` 的 TF 阻塞已解除，但还不能写成导航已跑通。下一步优先把 `/scan` 接到低速安全闭环，再正式验证 SLAM / Nav2。
 >
-> 看当前进度：[STATUS.md](STATUS.md)　·　看完整路线：[ROADMAP.md](ROADMAP.md)　·　看今日记录：[实车点动与静态 TF](docs/journal/2026-12-26-first-motion-and-static-tf.md)
+> 看当前进度：[STATUS.md](STATUS.md)　·　看完整路线：[ROADMAP.md](ROADMAP.md)　·　看最新记录：[bringup、完整 TF 与感知链路](docs/journal/2026-12-29-bringup-tf-odom-scan.md)
 
 ## 快速入口
 
@@ -31,9 +31,9 @@
 > 首次测试、改动固件或控制逻辑后，**先架空车轮**。异常运动时先切断小车电源或按急停，再查软件。
 > 清场、安全测试、关机和异常流程见[每日 runbook](docs/runbooks/leap-ros2-daily.md)。
 
-### 日常流程：5 个脚本
+### 日常基础运动流程（5 个脚本）
 
-> `start_ubuntu.bat` 已在本机 WSL 实测；`move.sh` 已在实车验证五个命令的动作方向和停车。`attach_leap_usb.bat`、`start_agent.sh`、`check_leap_status.sh` 仍为本地/模拟验证，尚未完成整套实车冷启动走查；`move.sh` 的精确位移、时延和长时间稳定性也尚无定量记录。首次在新环境使用仍按每日 runbook 走查。
+> `start_ubuntu.bat` 已在本机 WSL 实测；`move.sh` 已在实车验证五个命令的动作方向和停车。`attach_leap_usb.bat`、`start_agent.sh`、`check_leap_status.sh` 仍为本地/模拟验证，尚未完成整套实车冷启动走查；`move.sh` 的精确位移、时延和长时间稳定性也尚无定量记录。首次在新环境使用仍按每日 runbook 走查。需要启动机器人 bringup（TF、`/odom` 与 `/scan`）时，用下方[快捷脚本](#机器人-bringup完整-tf-与感知2026-12-29-更新)；它已完成本地校验和模拟调用，尚未用该封装实车启动。
 
 1. **Windows：启动 Ubuntu（WSL）**
 
@@ -101,11 +101,38 @@
 
 需要理解每个环节或脚本失败时，按[每日 runbook](docs/runbooks/leap-ros2-daily.md)执行手动流程：清场 → 开 WSL → `usbipd list/attach` → 确认串口 → 启动 Agent → 发零速度 → 测试。
 
-### 机器人模型、URDF 与 TF（2026-12-26 新增）
+### 机器人 bringup、完整 TF 与感知（2026-12-29 更新）
 
-物理点动打通后，今天进一步拉取 `~/leap_ros_ws`，先编译 `leap_interfaces`，再编译 `chuyun_description`（本次只完成这两个包的编译）。启动 `ros2 launch chuyun_description display.launch.py` 后，RViz2 模型正常显示，`ros2 run tf2_tools view_frames` 可见从 `base_footprint → base_link → 左右轮及传感器/底盘等 link` 的坐标关系，说明 `robot_state_publisher` 和 URDF 已工作。
+2026-12-26 拉取 `~/leap_ros_ws` 后，先编译了 `leap_interfaces`、`chuyun_description`，只启动描述包时 RViz2 模型可见，但 TF 根节点是 `base_footprint`，没有动态 `odom` 关系，早期 Nav2 试跑因此报等待 `base_link → odom` 超时或找不到 `odom`。2026-12-29 在同一工作空间继续构建 bringup 及其依赖（`chuyun_joy`、`chuyun_joy_teleop`），并实际启动。
 
-**这还不是可导航的完整 TF。** 已查看到的 TF 根节点是 `base_footprint`，没有 `odom → base_footprint` 或 `odom → base_link`。完整 Nav2 的 `controller_server` 因此报 `Timed out waiting for transform from base_link to odom` 或 `Invalid frame ID "odom" ... frame does not exist`。`/odom` 是否有数据、`chuyun_bringup` 是否包含里程计 TF 发布节点、`/scan` 是否可用都尚未确认；下一步是确认它们，必要时用最小节点补动态 TF，再依次验证 `/scan`、障碍停车/后退和 Nav2。编译、启动命令与分步待办见[每日 runbook 第 9 节](docs/runbooks/leap-ros2-daily.md)。
+2026-12-29 新增快捷封装，在仓库根目录的 WSL 终端执行：
+
+```bash
+bash scripts/start_leap_bringup.sh
+```
+
+脚本加载 `/opt/ros/jazzy/setup.bash` 与 `$HOME/leap_ros_ws/install/setup.bash`，确认 `chuyun_bringup` 包可见后，用 `exec ros2 launch chuyun_bringup chuyun_bringup.launch.py` 在前台启动。默认工作空间是 `~/leap_ros_ws`，可用 `--ws <目录>` 或 `LEAP_ROS_WS` 覆盖；`bash scripts/start_leap_bringup.sh --help` 可查看帮助。保持该终端运行，按 `Ctrl+C` 停止。脚本只检查安装、加载环境并启动 bringup：**不映射 USB、不启动 micro-ROS Agent、自身不调用 `ros2 topic pub`，也不会清理旧节点**；bringup 内含手柄遥操节点，仍须先清场并确认没有旧的 `/cmd_vel` 残留或重复发布者。该封装已通过 `bash -n`、参数与缺失安装/加载失败/缺包等错误分支以及模拟 `ros2` 调用验证，尚未用该封装脚本做实车启动走查。
+
+下方保留手动构建、加载与启动命令，作为等价操作和排障回退：
+
+```bash
+cd ~/leap_ros_ws
+source /opt/ros/jazzy/setup.bash
+colcon build --packages-up-to chuyun_bringup
+source install/setup.bash
+ros2 launch chuyun_bringup chuyun_bringup.launch.py
+```
+
+`chuyun_bringup.launch.py` 包含 `display.launch.py`（URDF / `robot_state_publisher`）、`ekf_input_adapter`（传感器协方差）、`ekf_filter_node`（`robot_localization` 融合轮式里程计与 IMU）以及 `gamepad_node` / `joy_teleop_node`。无手柄时会出现重连，但不影响核心 TF。它是当前底盘、状态估计和 TF 的核心，做导航、建图或可视化时应保持运行；不要再单独启动一套重复的描述/状态估计或自写 TF 节点。
+
+**当前已实机确认的结果：**
+
+- `ros2 run tf2_tools view_frames` 已看到完整树：`odom → base_footprint → base_link → 左右轮、laser_frame、imu_link、camera_link、ultrasonic_link、battery_link、chassis_link、controller_link、drive_wheels_link、caster_link、tt_motor_link`。其中 EKF 发布的 `odom → base_footprint` 约 29 Hz。
+- `ros2 topic echo /odom --once` 有输出，`frame_id: odom`、`child_frame_id: base_link`，pose/twist 有数据。这是消息头字段；TF 中 `odom` 到 `base_link` 经 `base_footprint` 连通。
+- `/scan` 存在，交接报告频率稳定在约 10 Hz、数据正常；`echo --once` 给出 `frame_id: laser_frame`、`angle_min: 0.0`、`angle_max: ~6.2657`、`angle_increment: ~0.01745`、`range_min: ~0.02`、`range_max: 12.0`。
+- RViz2 的 Fixed Frame 设为 `odom` 后，RobotModel 与 TF 可添加，RobotModel 状态正常。添加 TF 时模型一度变成“管子”，取消勾选 TF 后恢复。交接推测为 RViz2 同时渲染的刷新/资源竞争，根因尚未通过性能数据确认；不影响已确认的 TF 数据。需要时只开 TF、把 Frame Rate 调到 10–15、关闭不必要显示项，验证完可关闭 RViz2，减轻 WSL2 软件渲染负载与发热。
+
+**边界与下一步：** 上游预置 EKF 已运行，`/odom` 与 `/scan` 首次实测已有结果，早期 `odom` TF 阻塞已解除；但还没有最小“前方障碍 → 停车/后退”闭环，也未正式跑通 SLAM 或完整 Nav2。IMU `/imu` 独立数据、安装外参、雷达前方扇区映射与两传感器 5 分钟稳定验收仍需补证据。完整启动/验证命令、RViz2 观察及未归档项见[每日 runbook 第 9 节](docs/runbooks/leap-ros2-daily.md)和[本次实验记录](docs/journal/2026-12-29-bringup-tf-odom-scan.md)。
 
 ## 项目地图
 
@@ -118,6 +145,7 @@ physical-ai-lab/
 │   ├── start_ubuntu.bat              # Windows：启动 Ubuntu（WSL）并进入仓库根目录
 │   ├── attach_leap_usb.bat           # Windows：映射小车 USB 到默认 WSL
 │   ├── start_agent.sh                # WSL：检查串口并启动 micro-ROS Agent
+│   ├── start_leap_bringup.sh         # WSL：加载 ROS 2 与 leap_ros_ws，前台启动 chuyun_bringup
 │   ├── check_leap_status.sh          # WSL：只读查看串口、Agent、话题与电池
 │   └── move.sh                       # WSL：限时发布 /cmd_vel 快捷点动并尝试补零
 ├── docs/
@@ -129,14 +157,15 @@ physical-ai-lab/
 │   │   └── environment.md            # WSL / ROS 2 / micro-ROS 环境记录
 │   ├── journal/
 │   │   ├── README.md                 # 实验记录索引
-│   │   └── 2026-12-26-first-motion-and-static-tf.md # 实车点动与静态 TF 记录
+│   │   ├── 2026-12-26-first-motion-and-static-tf.md # 实车点动与静态 TF 记录
+│   │   └── 2026-12-29-bringup-tf-odom-scan.md       # bringup、完整 TF 与感知链路记录
 │   └── templates/
 │       └── session-log.md            # 实验与踩坑记录模板
 ├── .gitattributes
 └── .gitignore
 ```
 
-本仓库保存**计划、决策、操作手册和实验结论**。ROS 工作空间位于 WSL 的 `~/microros_ws`（micro-ROS Agent）和 `~/leap_ros_ws`（机器人描述及后续里程计等工作空间），它们不是本项目的一部分，避免把构建产物和文档混在一起。当前 `~/leap_ros_ws` 只编译了 `leap_interfaces` 和 `chuyun_description`，其余包尚未验证。
+本仓库保存**计划、决策、操作手册和实验结论**。ROS 工作空间位于 WSL 的 `~/microros_ws`（micro-ROS Agent）和 `~/leap_ros_ws`（机器人描述、bringup 与状态估计等工作空间），它们不是本项目的一部分，避免把构建产物和文档混在一起。当前 `~/leap_ros_ws` 已构建 `leap_interfaces`、`chuyun_description`、`chuyun_bringup` 及其依赖 `chuyun_joy`、`chuyun_joy_teleop`；其余上游包未逐一验证，上游 commit 与原始构建日志尚未归档。
 
 ## 维护约定
 
