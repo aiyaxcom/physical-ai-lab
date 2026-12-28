@@ -6,19 +6,20 @@
 
 **核心原则**：做通最小闭环，再往上叠；先固定流程，再增加能力；每个阶段都要有可验证的产物。
 
-> **当前阶段：路径一 · M1.3 日常操作与安全基线（进行中）＋ M1.4 传感器接入（进行中）**
+> **当前阶段：路径一 · M1.3 日常操作与安全基线（进行中）＋ M1.4 传感器接入（进行中）＋ M1.8 最小闭环（基本行为已实车验证）**
 >
-> 已打通 WSL2 + ROS 2 Jazzy + micro-ROS 链路，`/cmd_vel` 手动运动和 `scripts/move.sh` 的实车点动（前进、后退、左右转、停车）均已验证。`~/leap_ros_ws` 已构建 `chuyun_bringup` 及依赖并启动：预置 EKF 发布 `odom → base_footprint`（约 29 Hz），`view_frames` 已看到完整 TF 树；`/odom` 有 pose/twist 数据，`/scan` 约 10 Hz、`frame_id: laser_frame`。RViz2 的 RobotModel/TF 也已检查。
+> 已打通 WSL2 + ROS 2 Jazzy + micro-ROS 链路，`/cmd_vel` 手动运动和 `scripts/move.sh` 的实车点动（前进、后退、左右转、停车）均已验证。`~/leap_ros_ws` 已构建 `chuyun_bringup` 及依赖并启动：预置 EKF 发布 `odom → base_footprint`（约 29 Hz），`view_frames` 已看到完整 TF 树；`/odom` 有 pose/twist 数据，`/scan` 约 10 Hz、`frame_id: laser_frame`。RViz2 的 RobotModel/TF 也已检查。2026-12-29 的最小闭环实验节点 `experiments/01-leap-ros2/obstacle_stop.py` 已把 `/scan` 接到 `/cmd_vel`：前方 ±30°、30 cm 内触发低速后退，障碍移开后停止，实车确认了后退方向、停车行为和雷达前向对齐。
 >
-> **当前缺口**：“障碍触发停车/后退”的最小安全闭环尚未实现或实车验证；IMU 独立数据与外参、EKF 对比实验、SLAM 和 Nav2 正式运行也尚未完成。早先 Nav2 等待 `odom` 的 TF 阻塞已解除，但还不能写成导航已跑通。下一步优先把 `/scan` 接到低速安全闭环，再正式验证 SLAM / Nav2。
+> **当前缺口**：最小闭环目前是硬编码的反应式后退保护，仅监测正前方，后退时不看车后；可配置阈值、扫描丢失处理、量化时延/刹停距离、重复测试和失败模式验证尚未完成，因此 M1.8 还未全部过关，更不是完整避障或导航。IMU 独立数据与外参、EKF 对比、SLAM 和 Nav2 正式运行也仍未完成；早先 Nav2 等待 `odom` 的 TF 阻塞已解除，但还不能写成导航已跑通。下一步先补最小闭环的量化证据与安全边界，并补传感器/EKF 证据，再正式验证 SLAM / Nav2。
 >
-> 看当前进度：[STATUS.md](STATUS.md)　·　看完整路线：[ROADMAP.md](ROADMAP.md)　·　看最新记录：[bringup、完整 TF 与感知链路](docs/journal/2026-12-29-bringup-tf-odom-scan.md)
+> 看当前进度：[STATUS.md](STATUS.md)　·　看完整路线：[ROADMAP.md](ROADMAP.md)　·　看最新记录：[最小避障闭环实车基本验证](docs/journal/2026-12-29-obstacle-stop-minimal-loop.md)
 
 ## 快速入口
 
 | 你要做什么 | 打开这个 |
 | --- | --- |
 | 今天要启动、测试或关闭小车 | [LEAP ROS 2 每日 runbook](docs/runbooks/leap-ros2-daily.md) |
+| 用雷达近场触发后退、障碍移开后停车 | [每日 runbook 第 10 节：最小避障闭环](docs/runbooks/leap-ros2-daily.md) |
 | 小车不响应、串口缺失、环境异常 | [故障排查](docs/runbooks/leap-ros2-troubleshooting.md) |
 | 看现在完成了什么、下一步做什么 | [STATUS.md](STATUS.md) |
 | 看三个阶段的进阶规划与过关标准 | [ROADMAP.md](ROADMAP.md) |
@@ -132,7 +133,21 @@ ros2 launch chuyun_bringup chuyun_bringup.launch.py
 - `/scan` 存在，交接报告频率稳定在约 10 Hz、数据正常；`echo --once` 给出 `frame_id: laser_frame`、`angle_min: 0.0`、`angle_max: ~6.2657`、`angle_increment: ~0.01745`、`range_min: ~0.02`、`range_max: 12.0`。
 - RViz2 的 Fixed Frame 设为 `odom` 后，RobotModel 与 TF 可添加，RobotModel 状态正常。添加 TF 时模型一度变成“管子”，取消勾选 TF 后恢复。交接推测为 RViz2 同时渲染的刷新/资源竞争，根因尚未通过性能数据确认；不影响已确认的 TF 数据。需要时只开 TF、把 Frame Rate 调到 10–15、关闭不必要显示项，验证完可关闭 RViz2，减轻 WSL2 软件渲染负载与发热。
 
-**边界与下一步：** 上游预置 EKF 已运行，`/odom` 与 `/scan` 首次实测已有结果，早期 `odom` TF 阻塞已解除；但还没有最小“前方障碍 → 停车/后退”闭环，也未正式跑通 SLAM 或完整 Nav2。IMU `/imu` 独立数据、安装外参、雷达前方扇区映射与两传感器 5 分钟稳定验收仍需补证据。完整启动/验证命令、RViz2 观察及未归档项见[每日 runbook 第 9 节](docs/runbooks/leap-ros2-daily.md)和[本次实验记录](docs/journal/2026-12-29-bringup-tf-odom-scan.md)。
+**边界与下一步：** 上游预置 EKF 已运行，`/odom` 与 `/scan` 首次实测已有结果，早期 `odom` TF 阻塞已解除；随后最小闭环已获得实车基本验证，见下一节。仍未正式跑通 SLAM 或完整 Nav2；IMU `/imu` 独立数据、安装外参与两传感器 5 分钟稳定验收仍需补证据。完整启动/验证命令、RViz2 观察及未归档项见[每日 runbook 第 9 节](docs/runbooks/leap-ros2-daily.md)和[本次实验记录](docs/journal/2026-12-29-bringup-tf-odom-scan.md)。
+
+### 最小避障闭环（2026-12-29 实车基本验证）
+
+保持 Agent 和 `chuyun_bringup` 运行，在仓库根目录的另一个 WSL 终端执行：
+
+```bash
+source /opt/ros/jazzy/setup.bash
+source ~/leap_ros_ws/install/setup.bash
+python3 experiments/01-leap-ros2/obstacle_stop.py
+```
+
+节点以 `BEST_EFFORT` 订阅 `/scan`，只检查正前方 ±30° 的有效测距。最小距离小于 30 cm 时，以 10 Hz 持续发布 `/cmd_vel`：障碍存在期间后退速度为 `-0.10 m/s`，并不断刷新 0.5 秒后退窗口；窗口到期且没有新触发时发布全零速度。它只负责近场后退保护，不包含前进、转向或规划。2026-12-29 交接实测确认：小车在后退、方向正确、障碍移开后停止，雷达前方角度对齐。
+
+**不要把这次基本验证当作安全认证。** 节点参数目前硬编码，只监测前向，后退时车后没有保护；没有独立的 `/scan` 丢失告警或 watchdog，持续有障碍会持续刷新窗口（0.5 秒不是总时长上限）。收到 `Ctrl+C` 后才尽力补一次零速度，进程被强杀或通信/供电异常时不能保证停车，异常先物理断电。运行时不要同时开 `move.sh`、手柄遥操或其他 `/cmd_vel` 发布源。完整行为、示例日志、待补的量测与失败模式见[每日 runbook 第 10 节](docs/runbooks/leap-ros2-daily.md)和[本次实验记录](docs/journal/2026-12-29-obstacle-stop-minimal-loop.md)。
 
 ## 项目地图
 
@@ -148,6 +163,9 @@ physical-ai-lab/
 │   ├── start_leap_bringup.sh         # WSL：加载 ROS 2 与 leap_ros_ws，前台启动 chuyun_bringup
 │   ├── check_leap_status.sh          # WSL：只读查看串口、Agent、话题与电池
 │   └── move.sh                       # WSL：限时发布 /cmd_vel 快捷点动并尝试补零
+├── experiments/
+│   └── 01-leap-ros2/
+│       └── obstacle_stop.py          # /scan 前向近场触发 /cmd_vel 后退，障碍移开后停车
 ├── docs/
 │   ├── runbooks/
 │   │   ├── leap-ros2-daily.md        # 小车的完整每日操作流程
@@ -158,7 +176,8 @@ physical-ai-lab/
 │   ├── journal/
 │   │   ├── README.md                 # 实验记录索引
 │   │   ├── 2026-12-26-first-motion-and-static-tf.md # 实车点动与静态 TF 记录
-│   │   └── 2026-12-29-bringup-tf-odom-scan.md       # bringup、完整 TF 与感知链路记录
+│   │   ├── 2026-12-29-bringup-tf-odom-scan.md       # bringup、完整 TF 与感知链路记录
+│   │   └── 2026-12-29-obstacle-stop-minimal-loop.md # 最小避障闭环实车基本验证
 │   └── templates/
 │       └── session-log.md            # 实验与踩坑记录模板
 ├── .gitattributes
@@ -195,6 +214,7 @@ physical-ai-lab/
 ## 安全底线
 
 - 先用架空轮子确认方向、速度和停车，再落地测试。
+- `obstacle_stop.py` 只监测前方 ±30°，后退时不会检查车后；保持车后净空，且不要把它当作唯一停车或防撞手段。
 - 只从低速、小命令开始；不在有人或易损物附近做首次运动测试。
 - 任何异常运动：**先切断小车电源**，然后才排查 Agent、Topic 和残留进程。
 - 结束测试前先发零速度，再关闭 Agent 和小车电源。

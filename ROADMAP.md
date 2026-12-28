@@ -1,8 +1,8 @@
 # 进阶路线图
 
 > 最后更新：2026-12-29
-> 当前焦点：**路径一 · M1.3 日常操作收尾＋ M1.4 传感器接入（进行中）；bringup/EKF 完整 TF 前置已打通**
-> 下一步：先基于已实测的 `/scan` 完成低速最小安全闭环，补全 IMU、安装外参、稳定性与 EKF 对比证据，再正式验证 SLAM / Nav2
+> 当前焦点：**路径一 · M1.3 日常操作收尾＋ M1.4 传感器接入（进行中）；bringup/EKF 完整 TF 前置已打通；M1.8 最小避障闭环基本行为已实车验证**
+> 下一步：为已实车验证的 `obstacle_stop.py` 补配置化、量化/重复测试与失败模式证据，补全 IMU、安装外参、稳定性与 EKF 对比证据，再正式验证 SLAM / Nav2
 > 进度快照：[STATUS.md](STATUS.md)
 
 ## 推进原则
@@ -19,7 +19,7 @@
 
 | 路径 | 时机 | 目标 | 当前状态 |
 | --- | --- | --- | --- |
-| 路径一：LEAP ROS 2 小车 | 现在 | 建立“软件指令 → 物理反馈”的体感，跑通移动机器人最小闭环 | M1.1–M1.2 已完成；M1.3 进行中；`chuyun_bringup` 已启动，预置 EKF 发布完整 TF，`/odom` 与 `/scan` 已有首次实测；最小安全闭环、SLAM 与完整 Nav2 尚未验收 |
+| 路径一：LEAP ROS 2 小车 | 现在 | 建立“软件指令 → 物理反馈”的体感，跑通移动机器人最小闭环 | M1.1–M1.2 已完成；M1.3 进行中；`chuyun_bringup` 已启动，预置 EKF 发布完整 TF，`/odom` 与 `/scan` 已有首次实测；`obstacle_stop.py` 的最小后退/停止响应已实车基本验证，M1.8 量化过关、SLAM 与完整 Nav2 尚未验收 |
 | 路径二：SO-101 + LeRobot | 路径一收尾或具备基础后 | 从移动到操作，跑通遥操作、数据采集、训练和部署 | 未开始；可做环境与采购评估 |
 | 路径三：XLeRobot + 视觉 + VLA | 路径二之后 | 移动 + 操作 + 视觉的系统集成与分布式推理 | 未开始 |
 
@@ -78,28 +78,30 @@
 
 **产物**：本项目的每日 runbook + 日常脚本 + 一条已完成的实验记录。
 
-### TF 与感知前置任务：bringup、里程计与最小避障（TF 阻塞已解除，最小闭环未完成）
+### TF 与感知前置任务：bringup、里程计与最小避障（TF 阻塞已解除，基本闭环已实车验证，量化待补）
 
-**状态：进行中（2026-12-29 更新）**。2026-12-29 的实机结果表明，上游 `chuyun_bringup` 已包含机器人描述、状态估计和 TF 发布节点；复用预置 EKF 后，早期完整 Nav2 的 `odom` 缺失阻塞已解除。但 `/scan` 首次数据验证、最小避障闭环、SLAM 与正式 Nav2 验收仍是不同事项，不能互相替代；本段不改变下面的里程碑编号。
+**状态：进行中（2026-12-29 更新）**。2026-12-29 的实机结果表明，上游 `chuyun_bringup` 已包含机器人描述、状态估计和 TF 发布节点；复用预置 EKF 后，早期完整 Nav2 的 `odom` 缺失阻塞已解除。后来 `obstacle_stop.py` 又实车验证了前方近场触发后退、障碍移开后停止。`/scan` 数据验证、最小闭环基本行为、完整安全验收、SLAM 与正式 Nav2 仍是不同事项，不能互相替代；本段不改变下面的里程碑编号。
 
 - [x] 2026-12-26 拉取 `~/leap_ros_ws`，先编译 `leap_interfaces`，再编译 `chuyun_description`；当天验证了 `chuyun_description display.launch.py`、RViz2 模型和 `base_footprint → base_link → 各部件 link` 的模型树（当时只完成两个包）。
 - [x] 2026-12-29 在同一工作空间执行 `colcon build --packages-up-to chuyun_bringup`，构建 `chuyun_bringup` 及依赖 `chuyun_joy`、`chuyun_joy_teleop`，交接的 `ros2 pkg list` 检查通过；上游 commit 与原始构建日志未归档。
 - [x] **P0**：确认 `/odom` 有 pose/twist 输出（`frame_id: odom`、`child_frame_id: base_link`）。查看 launch 确认其包含 `display.launch.py`、`ekf_input_adapter`、`ekf_filter_node`、`gamepad_node`、`joy_teleop_node`。
 - [x] **P1–P2**：复用上游 `chuyun_bringup`；启动后 `ros2 run tf2_tools view_frames` 看到 `odom → base_footprint → base_link → …`，预置 `robot_localization` EKF 融合轮式里程计 + IMU，发布的 `odom → base_footprint` 约 29 Hz。EKF 在无手柄重连时仍提供核心 TF。**不再需要自写动态 TF 节点**，也不要重复启动同一套模型/状态估计。
 - [x] **P3（仅数据层）**：`/scan` 存在，交接报告约 10 Hz、数据正常；`echo --once` 见 `frame_id: laser_frame`、`angle_min: 0.0`、`angle_max: ~6.2657`、`angle_increment: ~0.01745`、`range_min: ~0.02`、`range_max: 12.0`。原始数组与长稳定性数据未归档；交接未报告完成 RViz2 LaserScan 显示或正前方扇区标定。
-- [ ] **P3（安全闭环）**：做最小“前方 30 cm 障碍 → 停车/后退”闭环。现状：还没有实现或实车验证；需先核对正前方扇区映射，并用低速、软质障碍测试，记录延迟、刹停距离和误/漏触发。
-- [ ] **P4**：早期试跑因缺 `odom` TF 报 `Timed out waiting for transform from base_link to odom` 和 `Invalid frame ID "odom" ... frame does not exist`；该前置阻塞已解除，但随后尚未正式复跑完整 Nav2，更未完成点到点导航。先做最小安全闭环，再正式低速验证 SLAM / Nav2。
+- [x] **P3（基本闭环）**：新增并实车运行 `experiments/01-leap-ros2/obstacle_stop.py`。节点以 `BEST_EFFORT` 订阅 `/scan`，只筛前方 ±30°，最小值 <30 cm 时以 10 Hz 发布 `/cmd_vel`、`linear.x=-0.10 m/s` 并刷新 0.5 秒窗口，否则发零；交接确认小车后退、方向正确、障碍移开后停止、雷达前方角度对齐。同步记录见[最小避障闭环实验](docs/journal/2026-12-29-obstacle-stop-minimal-loop.md)。
+- [ ] **P3（完整安全验收／M1.8 过关）**：上述结果属于基本行为验证。节点目前硬编码且在障碍持续时不断续期，只监测前向、无后向保护、无独立扫描丢失 watchdog；还缺带时间戳的重复测试、时延/实际刹停距离/后退总位移/误漏触发/成功率、阈值与刹停关系、配置化、退出补零等失败演练。详见 M1.8。
+- [ ] **P4**：早期试跑因缺 `odom` TF 报 `Timed out waiting for transform from base_link to odom` 和 `Invalid frame ID "odom" ... frame does not exist`；该前置阻塞已解除，但随后尚未正式复跑完整 Nav2，更未完成点到点导航。先补齐最小安全闭环的过关证据，再正式低速验证 SLAM / Nav2。
 
-**必须区分的三层**：模型可见、完整 TF 连通、导航/避障验收是三件事。当前上游 bringup 已把前两件打通并确认 `/odom`、`/scan` 有数据；但预置 EKF 运行不等于 M1.5 融合对比通过，雷达有数据不等于障碍触发停车已实现，TF 足够也不等于 Nav2 已验收。检查命令与未归档项见[每日 runbook 第 9 节](docs/runbooks/leap-ros2-daily.md)及[2026-12-29 记录](docs/journal/2026-12-29-bringup-tf-odom-scan.md)。
+**必须区分的层次**：模型可见、完整 TF 连通、传感器有数据、最小闭环的物理响应和完整安全/导航验收不能混写。当前上游 bringup 已把前两件打通并确认 `/odom`、`/scan` 有数据，最小闭环也已有实车基本行为证据；但预置 EKF 运行不等于 M1.5 融合对比通过，一次基本响应验证不等于 M1.8 的量化/重复性过关或完整避障，TF 足够更不等于 Nav2 已验收。检查命令与未归档项见[每日 runbook 第 9 节](docs/runbooks/leap-ros2-daily.md)、[感知链路记录](docs/journal/2026-12-29-bringup-tf-odom-scan.md)及[最小避障闭环记录](docs/journal/2026-12-29-obstacle-stop-minimal-loop.md)。
 
 ### M1.4 传感器接入：激光雷达与 IMU
 
-**状态：进行中（`/scan` 已首次实测约 10 Hz；IMU 独立数据、安装外参、5 分钟稳定性验收未完成）**
+**状态：进行中（`/scan` 已首次实测约 10 Hz，最小避障试验确认前方角度对齐；IMU 独立数据、安装外参、5 分钟稳定性验收未完成）**
 
 目标：让传感器数据稳定进入 ROS 2，先只验证“看得到、频率对、数据合理”，不急着接入导航。
 
 - [ ] 记录激光雷达的型号、供电方式、接口（USB / 串口 / 其他）和安装位置/外参。
 - [x] 2026-12-29 首次确认 `/scan` 有数据：交接报告约 10 Hz、数据正常；`echo --once` 见 `frame_id: laser_frame`、`angle_min: 0.0`、`angle_max: ~6.2657`、`angle_increment: ~0.01745`、`range_min: ~0.02`、`range_max: 12.0`。尚未归档原始读数、异常样本或完整 5 分钟稳定性。
+- [x] 2026-12-29 `obstacle_stop.py` 实车使用 `/scan` 正前方 ±30° 成功触发 `/cmd_vel` 后退，交接确认雷达前方角度与车体方向对齐。这为前向映射提供了行为证据；原始角度误差、安装外参及完整标定仍未归档。
 - [ ] 记录 IMU 型号、接口和数据发布方式，确认 `/imu` 有持续有效数据。预置 EKF 配置以 IMU 为输入，但没有独立 `/imu` 频率、数值和量纲证据。
 - [ ] 检查 IMU 的坐标轴、朝向和量纲，记录安装方向。
 - [x] 用 `tf2_tools view_frames` 确认传感器 frame 挂在 `base_link` 下，并随 `chuyun_bringup` 看到完整 TF：`odom → base_footprint → base_link → laser_frame / imu_link / ...`。出现 frame 仍不等于传感器数据、坐标轴或外参已校准。
@@ -143,7 +145,7 @@
 
 目标：在已知地图上完成从 A 到 B 的点到点导航。
 
-**旧阻塞与当前恢复条件**：2026-12-26 直接试跑完整 Nav2 时，`controller_server` 报 `Timed out waiting for transform from base_link to odom` 和 `Invalid frame ID "odom" ... frame does not exist`；当时只到 URDF/静态树，未启动含 EKF 的 bringup。2026-12-29 启动 `chuyun_bringup` 后已确认 `odom → base_footprint` 约 29 Hz、完整 TF 连通，这项旧阻塞已解除。随后并未正式复跑完整导航，也没有证据证明所有报错已在实际导航启动中消失；先完成低速最小安全闭环，再在保留 bringup 的前提下正式验证，不靠反复重启或调导航参数掩盖其他问题。
+**旧阻塞与当前恢复条件**：2026-12-26 直接试跑完整 Nav2 时，`controller_server` 报 `Timed out waiting for transform from base_link to odom` 和 `Invalid frame ID "odom" ... frame does not exist`；当时只到 URDF/静态树，未启动含 EKF 的 bringup。2026-12-29 启动 `chuyun_bringup` 后已确认 `odom → base_footprint` 约 29 Hz、完整 TF 连通，这项旧阻塞已解除。随后并未正式复跑完整导航，也没有证据证明所有报错已在实际导航启动中消失；先补齐低速最小安全闭环的过关证据，再在保留 bringup 的前提下正式验证，不靠反复重启或调导航参数掩盖其他问题。
 
 - [ ] 配置并启动 Nav2，检查生命周期节点、地图、TF 和 costmap。
 - [ ] 下发目标点，让小车在无手动 `/cmd_vel` 干预下到达目标。
@@ -154,19 +156,19 @@
 
 ### M1.8 最小闭环：前方 30 cm 障碍 → 停车 → 后退
 
-**状态：未开始（`/scan` 已首次实测，最小安全闭环节点尚未实现或实车验证；提前到完整 Nav2 之前）**
+**状态：进行中（2026-12-29：最小反应式后退/停止响应已实车基本验证；量化、重复性与完整过关条件尚未满足）**
 
 目标：交付第一个有物理反馈的完整闭环。这个闭环最好有独立的近场安全逻辑，而不是完全依赖 Nav2 的行为树。
 
-**执行顺序**：`/scan` 已有首次数据（约 10 Hz、`laser_frame`），下一步先核对机器人正前方向量在扫描角度中的映射与安装外参，再实现低速、软质障碍下的“前方 30 cm → 停车/后退”最小闭环；通过后才正式回到 SLAM / Nav2。当前只有雷达数据，闭环节点尚未实现或实车验证，交接也没有完成 RViz2 LaserScan 显示验收。
+**当前实现与执行顺序**：`/scan` 已有首次数据（约 10 Hz、`laser_frame`），2026-12-29 已编写并实车运行 `experiments/01-leap-ros2/obstacle_stop.py`。它以 `BEST_EFFORT` 订阅 `/scan`，只保留正前方 ±30°，最小有效距离 <30 cm 时把 `back_until` 刷新为当前时刻 +0.5 秒；100 ms 定时器在窗口内发布 `Twist(linear.x=-0.10, angular.z=0)`，否则发布全零。交接实测确认小车在后退、方向正确、障碍移开后停止、雷达前方角度对齐。它是直接触发后退的反应式近场保护，不是“前进→停车→后退→等待”的完整状态机：不会自主前进或转向，参数硬编码，只监测前方，后退时车后不可见，持续检测会续期，且无独立扫描丢失告警/watchdog。下一步先补齐下列量化/工程化证据，再正式进入 SLAM / Nav2；RViz2 LaserScan 显示验收仍未完成。
 
-- [ ] 设计状态机：前进 → 检测障碍 → 停车 → 后退 → 停车/等待。
-- [ ] 读取激光雷达正前方扇区数据，设定可配置的障碍阈值（起始值 30 cm）。
-- [ ] 在低速下验证“检测 → 停车 → 后退”，用软质障碍，不用手或身体阻挡。
-- [ ] 记录“传感器检测到障碍 → 发布零速度”的延迟、实际刹停距离和误触发情况。
+- [ ] 完整状态机：前进 → 检测障碍 → 停车 → 后退 → 停车/等待。**已实现“检测障碍 → 直接后退 → 窗口到期/障碍移开后停车”；未实现自主前进、转向或显式先停再退阶段。**
+- [ ] 将正前方扇区数据用于可配置的障碍阈值（起始值 30 cm）。**当前已在代码中读取 ±30°，但阈值/角度/速度/窗口是硬编码常量，未做成参数。**
+- [x] 在低速下实车验证基本“检测 → 后退 → 障碍移开后停车”，交接确认后退方向正确且雷达前向对齐。**测试时的具体速度档、障碍材质、是否架空/落地、断电布置和重复次数未归档；复测仍按低速软质障碍和可立即物理断电的安全要求，不用手或身体阻挡。**
+- [ ] 记录“传感器检测到障碍 → 发布零速度”的延迟、实际刹停距离、停止延迟、后退总位移和误/漏触发/成功率。**目前只有三条样例距离日志与定性结论；0.5 秒×0.10 m/s=0.05 米只是单窗口名义位移，因窗口持续刷新且无实测，不能当作刹停距离或总位移上限。**
 - [ ] 检查阈值与刹停距离的关系：若低速下刹停距离超过阈值，必须降速或提前触发，不能只改阈值掩盖问题。
-- [ ] 记录失败模式：传感器噪声、控制延迟、TF 延迟、资源竞争、旧 publisher 干扰。
-- [ ] 保存实验记录，附上命令和日志。
+- [ ] 记录失败模式：传感器噪声、控制延迟、TF 延迟、资源竞争、旧 publisher 干扰，以及车后障碍、`/scan` 丢失/无效、持续触发续期、强杀/通信/供电异常。**代码层已知边界是仅前向 ±30°、无后向保护、无有效读数直接返回、无独立扫描 watchdog、`finally` 补零仅是尽力而为；需故障演练验证。**
+- [ ] 保存可复现实验记录、带时间戳的完整命令与原始日志/脱敏摘要。**已整理交接总结、三条样例日志、代码行为与边界到[实验记录](docs/journal/2026-12-29-obstacle-stop-minimal-loop.md)；原始全量日志、时间戳、媒体和量化数据未提供。**
 
 **过关条件**：在约定速度和测试条件下，前方 30 cm 障碍能触发安全停车；无碰撞；有可重复的测试记录；能说明为什么阈值、速度和刹停距离必须一起配置。
 
@@ -318,4 +320,5 @@
 | --- | --- |
 | 2026-12-23 | 将原始交接文档整理为项目：固化路径一 M1.1–M1.9、路径二 M2.1–M2.5、路径三 M3.1–M3.5 与总过关条件。 |
 | 2026-12-26 | 实车验证 `move.sh` 五种基本命令；拉取 `~/leap_ros_ws` 并只编译 `leap_interfaces`、`chuyun_description`，URDF/静态 TF 可见。完整 Nav2 试跑因缺 `odom → base_footprint` 动态 TF 失败，确认 `/odom` 与 `chuyun_bringup` 待办；调整执行顺序为原始动态 TF → `/scan` → 最小停车/后退闭环 → 完整 Nav2，任务优先级记入本节，不改变原里程碑编号与过关标准。 |
-| 2026-12-29 | 增量构建并启动 `chuyun_bringup`，确认预置 EKF 发布 `odom → base_footprint`（约 29 Hz），完整 TF 与 `/odom` 首次验证，`/scan` 约 10 Hz 有数据，RViz2 RobotModel/TF 已检查。旧 `odom` TF 阻塞解除，不再自写动态 TF；最小安全闭环、完整 Nav2/SLAM 与 EKF 对比仍未完成，下一步优先最小安全闭环并补传感器/EKF 证据，不改变原里程碑编号与过关标准。 |
+| 2026-12-29 | 增量构建并启动 `chuyun_bringup`，确认预置 EKF 发布 `odom → base_footprint`（约 29 Hz），完整 TF 与 `/odom` 首次验证，`/scan` 约 10 Hz 有数据，RViz2 RobotModel/TF 已检查。旧 `odom` TF 阻塞解除，不再自写动态 TF；当时最小安全闭环、完整 Nav2/SLAM 与 EKF 对比仍未完成，下一步优先最小安全闭环并补传感器/EKF 证据，不改变原里程碑编号与过关标准。同日随后完成的最小闭环基本验证见下一行。 |
+| 2026-12-29 | `experiments/01-leap-ros2/obstacle_stop.py` 实现并获实车基本验证：前方 ±30°、30 cm 内触发 `-0.10 m/s` 并刷新 0.5 秒后退窗口，障碍移开后停止，雷达前向对齐。M1.8 转入进行中，但参数可配置、量化/重复性、失败模式与完整过关条件仍未满足；保留原编号与过关标准，不将基本闭环扩大为完整避障或导航验收。 |

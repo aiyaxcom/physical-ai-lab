@@ -25,7 +25,8 @@
 | 机器人描述与 RViz2 | `chuyun_bringup` 内含 `display.launch.py`；RViz2 RobotModel 状态正常，Fixed Frame `odom`、model+TF 首次检查。同开 TF 时模型一度成“管子”，取消 TF 恢复；根因未定论 |
 | 预置 EKF / 动态 TF | `chuyun_bringup` 的 `ekf_filter_node`（`robot_localization`）融合轮式里程计 + IMU，发布 `odom → base_footprint` 约 29 Hz；完整 TF 已 `view_frames` 验证，不再需要自写节点 |
 | 里程计 | `/odom` 的 `echo --once` 有 pose/twist，`frame_id: odom`、`child_frame_id: base_link`；持续频率、原始漂移与 EKF 对比未归档 |
-| 激光雷达 | `/scan` 存在、约 10 Hz；`echo --once` 见 `laser_frame`、`angle_min: 0.0`、`angle_max: ~6.2657`、`angle_increment: ~0.01745`、`range_min: ~0.02`、`range_max: 12.0`。最小障碍停车/后退闭环尚未实现 |
+| 激光雷达 | `/scan` 存在、约 10 Hz；`echo --once` 见 `laser_frame`、`angle_min: 0.0`、`angle_max: ~6.2657`、`angle_increment: ~0.01745`、`range_min: ~0.02`、`range_max: 12.0`。`obstacle_stop.py` 已用其前向 ±30° 实车触发后退并确认雷达前向对齐；型号、外参、映射误差与长期稳定性未归档 |
+| 最小避障闭环 | `experiments/01-leap-ros2/obstacle_stop.py`（commit `eb62f9e`）：`BEST_EFFORT` 订阅 `/scan`，正前方 ±30°、30 cm 内以 `-0.10 m/s` 后退并刷新 0.5 秒窗口，障碍移开后发零。实车基本验证后退方向、停止与雷达前向对齐；硬编码、仅前向/无后向保护、无独立扫描 watchdog，量化/重复与完整 M1.8 验收未完成 |
 | IMU 与传感标定 | URDF 有 `imu_link` 等 frame，预置 EKF 配置以 IMU 为输入；未归档独立 `/imu` 数据/频率、型号接口、安装轴向与外参或 5 分钟稳定性 |
 
 ## Windows / WSL2
@@ -103,10 +104,11 @@ wsl --install --from-file "<镜像目录>\ubuntu-24.04.wsl" --location "<安装�
 - 运行 `ros2 launch chuyun_bringup chuyun_bringup.launch.py` 启动 bringup：launch 包含 `display.launch.py`（URDF/`robot_state_publisher`）、`ekf_input_adapter`、`ekf_filter_node`（`robot_localization`）、`gamepad_node`、`joy_teleop_node`。无手柄时手柄节点会重连，不影响核心 TF。它是当前底盘 + 状态估计 + TF 核心，导航/建图/可视化时应常开；不要再重复启动描述/EKF/TF，也不需要自写动态 TF 节点。
 - 完整 TF 已由 `ros2 run tf2_tools view_frames` 看到：`odom → base_footprint`（约 29 Hz，预置 EKF 发布的动态边）→ `base_link` → `left_wheel_link`、`right_wheel_link`、`laser_frame`、`imu_link`、`camera_link`、`ultrasonic_link`、`battery_link`、`chassis_link`、`controller_link`、`drive_wheels_link`、`caster_link`、`tt_motor_link`。原始图文件、各边独立频率和抖动数据未归档。早期 `odom` 阻塞由此解除，但修复后未正式复跑完整 Nav2，没有导航验收通过记录。
 - RViz2 以 `odom` 为 Fixed Frame，RobotModel Status 正常；添加 TF 后一度显示为“管子”，取消 TF 后恢复。交接推测是 WSL2 软件渲染下 TF 与 RobotModel 同时渲染的负载/资源竞争，根因未确认，不影响已通过 `view_frames` 确认的 TF。TF 仅在需要时勾选，Frame Rate 10–15，关掉不必要显示，验证完关闭 RViz2，需要时再开，以减轻发热。
-- `/odom` 的 `ros2 topic echo /odom --once` 确认有 pose/twist，消息头 `frame_id: odom`、`child_frame_id: base_link`。`/scan` 存在、交接报告约 10 Hz 稳定且数据正常；一次 echo 取值 `frame_id: laser_frame`、`angle_min: 0.0`、`angle_max: ~6.2657`、`angle_increment: ~0.01745`、`range_min: ~0.02`、`range_max: 12.0`。原始读数、长时间记录、异常样本、独立 `/imu` 数据/轴向/外参均未归档；RViz2 LaserScan 显示与正前方扇区映射也未验收。
-- **尚未验收**：传感器型号/接口/供电/安装方向与外参、原始轮式里程计与预置 EKF 的收益对比、原始与融合数据的持续稳定性、最小“前方 30 cm → 停车/后退”安全闭环、SLAM 与完整 Nav2。`echo --once`、数据存在、TF 连通、EKF 运行分别只是不同层次的证据。
+- `/odom` 的 `ros2 topic echo /odom --once` 确认有 pose/twist，消息头 `frame_id: odom`、`child_frame_id: base_link`。`/scan` 存在、交接报告约 10 Hz 稳定且数据正常；一次 echo 取值 `frame_id: laser_frame`、`angle_min: 0.0`、`angle_max: ~6.2657`、`angle_increment: ~0.01745`、`range_min: ~0.02`、`range_max: 12.0`。原始读数、长时间记录、异常样本、独立 `/imu` 数据/轴向/外参均未归档；RViz2 LaserScan 显示、角度映射误差与安装外参仍未验收或归档。后续实车 `obstacle_stop.py` 确认了雷达前向角度与车体动作方向对齐。
+- **最小闭环的最新实车结果**：同一日期后续交接确认，`experiments/01-leap-ros2/obstacle_stop.py` 使用 `/scan` 正前方 ±30°、30 cm 触发区控制 `/cmd_vel`：确实后退、方向正确、障碍移开后停止。代码硬编码 `stop_distance=0.30`、`front_angle=30°`、`back_speed=-0.10 m/s`、`back_duration=0.5s`，每 0.1 秒发布并在障碍持续时刷新窗口；不包含前进、转向或规划，后退时不检测车后，无独立扫描丢失 watchdog，`Ctrl+C` 后仅尽力发一次零速度。基本响应已验证，不等同于 M1.8 的量化/重复性/失败模式全部过关。
+- **仍未验收**：传感器型号/接口/供电/安装方向与外参、原始轮式里程计与预置 EKF 的收益对比、原始与融合数据的持续稳定性、最小闭环节点的配置化与量化/重复/故障边界、SLAM 与完整 Nav2。`echo --once`、数据存在、TF 连通、EKF 运行、一次闭环物理反馈分别只是不同层次的证据。
 
-已验证的构建/查看命令、当前状态与边界见[每日 runbook 第 9 节](<../runbooks/leap-ros2-daily.md>)，实机经过见 [2026-12-29 记录](<../journal/2026-12-29-bringup-tf-odom-scan.md>)与 [2026-12-26 记录](<../journal/2026-12-26-first-motion-and-static-tf.md>)。
+已验证的构建/查看命令、当前状态与边界见[每日 runbook 第 9、10 节](<../runbooks/leap-ros2-daily.md>)，实机经过见 [bringup 与感知记录](<../journal/2026-12-29-bringup-tf-odom-scan.md>)、[最小避障闭环记录](<../journal/2026-12-29-obstacle-stop-minimal-loop.md>)与 [2026-12-26 记录](<../journal/2026-12-26-first-motion-and-static-tf.md>)。
 
 ## USB 转发
 
@@ -130,7 +132,7 @@ wsl --install --from-file "<镜像目录>\ubuntu-24.04.wsl" --location "<安装�
 - 不在 `/mnt/c` 下编译 ROS 工作空间；在 Linux 主目录操作。
 - ROS 工作空间与文档仓库分离：文档在本仓库，Agent 在 `~/microros_ws`，机器人 bringup、描述与状态估计在 `~/leap_ros_ws`。
 - **完整 TF、传感器数据与导航验收要分开**：上游 `chuyun_bringup` 的预置 EKF 已用轮式里程计 + IMU 发布 `odom → base_footprint`，完整链为 `odom → base_footprint → base_link → 各部件 link`。不要再自写或重复启动 TF 发布者；能查看完整树只证明前置通过，不代表 SLAM/Nav2、避障或定位精度已验收。
-- 复用预置 EKF 不等于完成 M1.5：参数/输入输出、原始里程计表现、传感器安装轴向外参、融合收益与稳定性仍需证据；雷达 `/scan` 有数据也不等于障碍停车闭环已实现。先实现低速软质障碍最小安全闭环，再正式验证 SLAM/Nav2。
+- 复用预置 EKF 不等于完成 M1.5：参数/输入输出、原始里程计表现、传感器安装轴向外参、融合收益与稳定性仍需证据；雷达 `/scan` 有数据、`obstacle_stop.py` 有基本后退/停止反馈，也不等于完整安全验收或完整避障。先补齐 M1.8 的量化、重复性与失败边界，再正式验证 SLAM/Nav2。
 - 快捷点动已验证的只是基本动作与停车；软件补零不保证实际停车，仍按物理安全底线操作。
 - 小车异常运动先物理断电，再处理软件残留。
 - 启动 Agent 后第一时间发零速度。
@@ -154,7 +156,8 @@ wsl --install --from-file "<镜像目录>\ubuntu-24.04.wsl" --location "<安装�
 - [ ] 验证 `scripts/start_ubuntu.bat` 能启动 Ubuntu 并进入仓库根目录（当前环境已实测）
 - [ ] 继续实车走查 USB 映射、Agent 启动、状态检查脚本和电池显示（仍为本地/模拟验证）；`move.sh` 的基本动作与停车已实车通过，补实际时长、位移、响应、重复性和异常停车记录
 - [x] 恢复 `~/leap_ros_ws`：2026-12-26 两包构建、模型/静态树；2026-12-29 `colcon build --packages-up-to chuyun_bringup`、启动 bringup、`/odom` 与 `/scan` 首次数据、完整 TF 约 29 Hz 的 `odom → base_footprint` 已实机确认（原始日志/commit 归档除外）
-- [ ] 继续验收：核对传感器接口/安装外参，补 `/imu` 与持续稳定性、原始与预置 EKF 对比；实现 30 cm 软质障碍最小停车/后退闭环，再正式验证 SLAM 建图/地图与低速 Nav2；尚不能标为通过
+- [x] 2026-12-29 最小避障基本响应：`obstacle_stop.py` 已实车确认前方 ±30°、30 cm 内触发 `-0.10 m/s` 后退、障碍移开后停止、雷达前向对齐
+- [ ] 继续验收：核对传感器接口/安装外参，补 `/imu` 与持续稳定性、原始与预置 EKF 对比；为最小后退/停止节点补配置化、带时间戳的重复测试、延迟/实际刹停距离/误漏触发/失败模式，再正式验证 SLAM 建图/地图与低速 Nav2；尚不能标为全部通过
 
 ## 迁移到独立 Ubuntu 主机
 
@@ -180,4 +183,5 @@ wsl --install --from-file "<镜像目录>\ubuntu-24.04.wsl" --location "<安装�
 - LeRobot / GPU 环境（尚未进入路径二）。
 - 完整的环境版本清单 / 锁文件。
 - `move.sh` 的实际时长、位移、响应、重复性与异常停车记录；其余三个机器人侧日常脚本（USB 映射、Agent 启动、状态检查）的实车走查结论，以及 `/battery_state` 的实车电量/电压数据。
-- `~/leap_ros_ws` 上游 commit、原始构建日志/警告脱敏摘要、实际 `view_frames` 图与 TF 各边统计；RViz2 “管子”复现条件/性能/根因，LaserScan 显示和正前方扇区标定，预置 EKF 参数/输入输出 topic 与融合对比，SLAM/Nav2 正式实跑记录均未归档或未完成。
+- `~/leap_ros_ws` 上游 commit、原始构建日志/警告脱敏摘要、实际 `view_frames` 图与 TF 各边统计；RViz2 “管子”复现条件/性能/根因，LaserScan 显示、前向角度映射误差和完整外参标定，预置 EKF 参数/输入输出 topic 与融合对比，SLAM/Nav2 正式实跑记录均未归档或未完成。
+- `obstacle_stop.py` 的原始带时间戳日志、完整测试条件（障碍材质、速度档、是否架空/断电措施）、重复次数/成功率、检测→零速度时延、实际刹停/后退总位移、误漏触发、扫描丢失/无效与退出补零的故障演练均未归档；只有三条样例日志和基本方向/停止/前向对齐的交接结论。

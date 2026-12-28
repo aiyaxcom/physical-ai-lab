@@ -381,13 +381,13 @@ ros2 topic pub /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.0}, angular: {z:
 | RViz2 发热或占用过高 | 把 Frame Rate 调到 10–15，关闭不必要的显示项，验证完关闭 RViz2；若同时开 TF 后模型成“管子”，先取消 TF 显示并读故障排查第 17 条，不要先重装 URDF |
 | 每次拔插 USB 或重启 WSL 后串口不可用 | 必须重新执行 `usbipd attach` |
 | 直接编译 `chuyun_description` 失败或找不到 `leap_interfaces`，或需要 bringup | 先在 `~/leap_ros_ws` 构建 `leap_interfaces` 并 source，再构建 `chuyun_description`；bringup 及依赖用 `colcon build --packages-up-to chuyun_bringup`，加载覆盖层后启动 `chuyun_bringup.launch.py`，见第 12 节 |
-| Nav2 报 `odom` 不存在或等待 `base_link` 到 `odom` 超时 | 若只启动描述包则缺 `odom → base_footprint`；2026-12-29 已确认 `chuyun_bringup` 的预置 EKF 提供完整 TF。先按第 12 节确认 bringup 正在运行且未重复发布，查 `view_frames`、`/odom`、日志与发布者；不要自写重复 TF。早期阻塞已解除，但修复后完整 Nav2 尚未正式验收，先做最小安全闭环 |
+| Nav2 报 `odom` 不存在或等待 `base_link` 到 `odom` 超时 | 若只启动描述包则缺 `odom → base_footprint`；2026-12-29 已确认 `chuyun_bringup` 的预置 EKF 提供完整 TF。先按第 12 节确认 bringup 正在运行且未重复发布，查 `view_frames`、`/odom`、日志与发布者；不要自写重复 TF。早期阻塞已解除，但修复后完整 Nav2 尚未正式验收；最小避障基本响应已实车验证，先补 M1.8 过关证据 |
 
 更多日常故障的分层定位见[故障排查](<../runbooks/leap-ros2-troubleshooting.md>)。
 
 ## 12. 可选：恢复 `~/leap_ros_ws`、启动 `chuyun_bringup` 并验证 TF 与感知（2026-12-29 更新）
 
-这一节用于需要机器人模型、状态估计、雷达/里程计或导航的环境；**不是每次仅手动点动都必需**。2026-12-26 首次验证了描述包、RViz2 模型与静态树；2026-12-29 实机增量构建并启动 `chuyun_bringup`，预置 EKF 补齐完整动态 TF，`/odom`、`/scan` 首次确认有数据。早期“缺 `odom → base_footprint`”的阻塞已解除；**SLAM、完整 Nav2、最小避障闭环、原始/融合 EKF 对比、IMU 独立数据/安装外参和长期稳定性尚未验收**，见[每日 runbook 第 9 节](<../runbooks/leap-ros2-daily.md>)及 [2026-12-29 记录](<../journal/2026-12-29-bringup-tf-odom-scan.md>)。
+这一节用于需要机器人模型、状态估计、雷达/里程计或导航的环境；**不是每次仅手动点动都必需**。2026-12-26 首次验证了描述包、RViz2 模型与静态树；2026-12-29 实机增量构建并启动 `chuyun_bringup`，预置 EKF 补齐完整动态 TF，`/odom`、`/scan` 首次确认有数据。早期“缺 `odom → base_footprint`”的阻塞已解除；后续 `obstacle_stop.py` 的最小“前方近场触发后退、障碍移开后停止”响应已实车基本验证。**SLAM、完整 Nav2、M1.8 完整过关（配置化、量化与失败边界）、原始/融合 EKF 对比、IMU 独立数据/安装外参和长期稳定性尚未验收**，见[每日 runbook 第 9 节](<../runbooks/leap-ros2-daily.md>)、[bringup 与感知记录](<../journal/2026-12-29-bringup-tf-odom-scan.md>)及[最小避障闭环记录](<../journal/2026-12-29-obstacle-stop-minimal-loop.md>)。
 
 ### 12.1 拉取工作空间并按已验证顺序构建
 
@@ -489,11 +489,11 @@ ros2 topic echo /scan --once
 
 ### 12.6 接下来做什么
 
-1. **先做最小安全闭环（M1.8）**：核对 `/scan` 正前方扇区，在低速、软质障碍下实现“前方 30 cm 触发 → 停车 → 按设计后退 → 停止/等待”。记录延迟、刹停距离、误/漏触发与失败模式；当前节点尚未实现或实车验证，只有雷达数据。先架空/确认安全条件，异常先物理断电，不用手或身体阻挡。
-2. **再正式验证 SLAM / Nav2**：早期 `controller_server` 报 `Timed out waiting for transform from base_link to odom`、`Invalid frame ID "odom" ... frame does not exist`，当时只到静态树；2026-12-29 启动 bringup 后该前置阻塞解除，但此后未正式复跑完整导航。先确认最小闭环，再低速检查生命周期、TF、costmap、建图/地图读写、定位与导航；不要反复重启或调参掩盖其他层问题。
-3. **补证据**：传感器型号/接口/供电/安装方向与外参，`/imu` 与 `/odom` 来源和频率，激光雷达与 IMU 两传感器至少 5 分钟稳定性，原始轮式里程计 vs 预置 EKF 对比，RViz2 性能/根因和 LaserScan/扇区标定。交接未提供的原始日志、图、性能数字不要写成已归档。
+1. **先补 M1.8 最小安全闭环的过关证据**：2026-12-29 的 `experiments/01-leap-ros2/obstacle_stop.py` 已实车基本验证：`BEST_EFFORT` 订阅 `/scan`，只看正前方 ±30°，最近有效距离小于 30 cm 时以 10 Hz 发布 `/cmd_vel`、以 `-0.10 m/s` 后退并刷新 0.5 秒窗口，障碍移开后停止；确认了后退方向、停车行为和雷达前向对齐。运行与边界见[每日 runbook 第 10 节](<../runbooks/leap-ros2-daily.md>)。参数仍硬编码、仅前向、不看车后、无独立扫描丢失 watchdog；检测到零速度的延迟、实际刹停距离/后退总位移、重复性、误/漏触发、失败模式与退出补零的独立实车证据尚未补。先低速、软质障碍、车后净空并可立即断电，不要用手或身体阻挡；补齐配置化、带时间戳的重复测试和安全边界，不能把基本响应写成完整避障。
+2. **再正式验证 SLAM / Nav2**：早期 `controller_server` 报 `Timed out waiting for transform from base_link to odom`、`Invalid frame ID "odom" ... frame does not exist`，当时只到静态树；2026-12-29 启动 bringup 后该前置阻塞解除，但此后未正式复跑完整导航。先补齐最小安全闭环的过关证据，再低速检查生命周期、TF、costmap、建图/地图读写、定位与导航；不要反复重启或调参掩盖其他层问题。
+3. **补证据**：传感器型号/接口/供电/安装方向与外参，`/imu` 与 `/odom` 来源和频率，激光雷达与 IMU 两传感器至少 5 分钟稳定性，原始轮式里程计 vs 预置 EKF 对比，RViz2 性能/根因和 LaserScan/扇区标定。交接未提供的原始日志、图、性能数字、延迟与刹停距离不要写成已归档。
 
-完整命令边界见[每日 runbook 第 9 节](<../runbooks/leap-ros2-daily.md>)与[故障排查第 15–17 条](<../runbooks/leap-ros2-troubleshooting.md>)；状态见[STATUS](../../STATUS.md) 与 [ROADMAP](../../ROADMAP.md)。
+完整命令边界见[每日 runbook 第 9、10 节](<../runbooks/leap-ros2-daily.md>)、[故障排查第 15–18 条](<../runbooks/leap-ros2-troubleshooting.md>)与[最小避障闭环记录](<../journal/2026-12-29-obstacle-stop-minimal-loop.md>)；状态见[STATUS](../../STATUS.md) 与 [ROADMAP](../../ROADMAP.md)。
 
 ## 重建验收清单
 
@@ -510,6 +510,7 @@ ros2 topic echo /scan --once
 - [ ] 只读确认话题和消息（按实际固件发布的 `/odom`、`/imu` 等）
 - [ ] 在安全条件下完成零速度 → 低速点动 → 零速度，并能说明异常时如何断电
 - [x] （2026-12-26/29 已验证的恢复路径）`~/leap_ros_ws` 构建 `leap_interfaces`、`chuyun_description`，随后 `colcon build --packages-up-to chuyun_bringup`；启动 bringup 后完整 TF `odom → base_footprint → base_link → …`、`/odom` pose/twist 和约 10 Hz 的 `/scan` 均有首次实测；原始日志、上游 commit、RViz2 “管子”根因未归档
-- [ ] （在新环境继续验收）确认 `/scan` 正前方扇区与安装外参、`/imu` 独立数据/轴向、至少 5 分钟稳定性、原始轮式里程计与预置 EKF 对比；实现低速软质障碍最小停车/后退闭环后，再正式验证 SLAM 建图/地图与完整 Nav2；目前不能勾选为已通过
+- [x] （2026-12-29 当前机器实车基本验证）`experiments/01-leap-ros2/obstacle_stop.py` 将 `/scan` 正前方 ±30°、30 cm 内触发接到 `/cmd_vel`：以 `-0.10 m/s` 后退、障碍移开后停止；确认后退方向正确、停车与雷达前向对齐。交接未提供原始日志、时间戳或量化数据，不能据此勾选下面的完整过关项
+- [ ] （在新环境继续验收）确认 `/scan` 正前方扇区与安装外参、`/imu` 独立数据/轴向、至少 5 分钟稳定性、原始轮式里程计与预置 EKF 对比；为最小后退/停止节点补配置化、扫描丢失处理、带时间戳的重复测试、检测到零速度的延迟、实际刹停距离/后退总位移、误/漏触发、失败模式与退出补零的独立实车证据，再正式验证 SLAM 建图/地图与完整 Nav2；目前不能勾选为已通过
 
 重建完成后，日常启动、USB 映射和 Agent 启动使用 [README 的最短路径](<../../README.md#小车启动最短路径>) 或[每日 runbook](<../runbooks/leap-ros2-daily.md>)。`scripts/move.sh` 的五个基本命令已于 2026-12-26 实车验证；若在全新环境重建，仍先架空、确认方向和停车条件，并保留其他脚本尚未整套实车走查的边界。环境事实和镜像踩坑摘要见[环境与重建记录](environment.md)。

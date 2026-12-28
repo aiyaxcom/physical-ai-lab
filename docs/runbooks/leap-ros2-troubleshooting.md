@@ -251,16 +251,16 @@ Invalid frame ID "odom" ... frame does not exist
 
 - `~/leap_ros_ws/chuyun_bringup/launch/chuyun_bringup.launch.py` 已实测启动，包含 `display.launch.py`、`ekf_input_adapter`、`ekf_filter_node`（`robot_localization`，融合轮式里程计 + IMU）、`gamepad_node`、`joy_teleop_node`。无手柄时手柄节点重连不影响核心 TF。
 - 启动后 `view_frames` 已见 `odom → base_footprint`（约 29 Hz，EKF 发布）→ `base_link` → 轮子、`laser_frame`、`imu_link` 等传感器。`/odom` 的 `echo --once` 有 pose/twist（消息头 `frame_id: odom`、`child_frame_id: base_link`）；`/scan` 约 10 Hz、`frame_id: laser_frame`，字段合理。因此早期“缺 `odom` 动态 TF”的阻塞已经解除，不需要再自写 TF 节点。
-- **仍未确认/验收**：完整 Nav2 在修复后没有正式复跑通过的报告；不能写成全部报错已在导航中消失或可点到点导航。最小安全闭环、SLAM、原始与融合 EKF 对比、IMU 独立数据/安装外参、长期稳定性仍在进行；`/scan` 有数据不代表避障已实现。
+- **仍未确认/验收**：完整 Nav2 在修复后没有正式复跑通过的报告；不能写成全部报错已在导航中消失或可点到点导航。最小闭环已由 `obstacle_stop.py` 实车基本验证前方近场触发后退、障碍移开后停止，但这是硬编码、仅前向的反应式动作，不等同于完整避障或 M1.8 全部过关；SLAM、原始与融合 EKF 对比、IMU 独立数据/安装外参、长期稳定性仍在进行。
 
 **现在怎么排查**：
 
 1. **先确认你启动的是 bringup，而不是只有模型描述**：在 `~/microros_ws` 或新终端中加载 `/opt/ros/jazzy/setup.bash` 与 `~/leap_ros_ws/install/setup.bash`，运行 `ros2 launch chuyun_bringup chuyun_bringup.launch.py`。单独 `display.launch.py` 只见模型树；不要同时再跑一份 bringup、`robot_state_publisher` 或 EKF 造成重复发布。
 2. **只读核查 TF 与 Topic**：加载同一覆盖层后运行 `ros2 run tf2_tools view_frames`，确认有完整链且没有多个发布者争抢；`ros2 topic echo /odom --once` 检查 pose/twist，`ros2 topic echo /scan --once` 检查字段。`/odom` 是 `nav_msgs/Odometry` 位姿/速度消息，不是可直接当作 TF 的格式；可用 `ros2 topic info /odom -v` 核对其实际发布者，不要为补齐 TF 自写重复节点。
 3. **仍报错时不要假定“多发 TF 就行”**：先记录 launch 终端日志、`ros2 node list`、`ros2 topic info /odom -v`、`ros2 topic info /tf -v` 与 `view_frames` 的时间戳，确认 bringup 是否仍在运行、是否加载了正确 install 覆盖层、是否有多个发布者/不同 ROS_DOMAIN_ID 或残留进程。具体其他根因未归档，不编造修复记录。
-4. **恢复完整导航前**：先实现并验证低速、软质障碍下“前方 30 cm → 停车/后退”最小闭环，再正式低速验证 SLAM/Nav2，检查生命周期节点、TF、costmap 和恢复行为；不要用反复重启或先调导航参数掩盖其他层级问题。
+4. **恢复完整导航前**：最小“前方 ±30°、30 cm 内触发低速后退，障碍移开后停止”的基本响应已于 2026-12-29 实车验证；先按[每日 runbook 第 10 节](leap-ros2-daily.md)补齐 M1.8 的过关证据与安全边界，再正式低速验证 SLAM/Nav2，检查生命周期节点、TF、costmap 和恢复行为；不要用反复重启或先调导航参数掩盖其他层级问题。
 
-命令、层次与安全说明见[每日 runbook 第 9 节](leap-ros2-daily.md)；经过见 [2026-12-29 记录](../journal/2026-12-29-bringup-tf-odom-scan.md)和[2026-12-26 记录](../journal/2026-12-26-first-motion-and-static-tf.md)。本条区分“早期缺失阻塞已解除”与“正式导航/安全闭环未验收”。
+命令、层次与安全说明见[每日 runbook 第 9、10 节](leap-ros2-daily.md)；经过见 [2026-12-29 bringup 记录](../journal/2026-12-29-bringup-tf-odom-scan.md)、[最小避障闭环记录](../journal/2026-12-29-obstacle-stop-minimal-loop.md)和[2026-12-26 记录](../journal/2026-12-26-first-motion-and-static-tf.md)。本条区分“早期缺失阻塞已解除”“最小闭环基本响应已实车验证”与“完整导航/M1.8 全部过关未验收”。
 
 ### 17. RViz2 同时勾选 TF 后模型变成“管子”
 
@@ -269,6 +269,17 @@ Invalid frame ID "odom" ... frame does not exist
 **当前判断**：尚未定位根因。交接推测是 RViz2 同时渲染 RobotModel 与 TF 的刷新/资源竞争，加上 WSL2 软件渲染负载较高；这只是线索，不是已证实结论。不要先重装 URDF、反复重启 bringup 或重写 EKF/TF 节点。
 
 **处理**：TF 只在需要时勾选，Frame Rate 调到 10–15，关闭不必要显示；验证完关闭 RViz2，需要时再开。若随后 RobotModel 状态报错或 `view_frames` 缺少动态链，则回到第 16 条分层检查最新节点/Topic/TF，不把旧一次显示异常当当前根因。如需归档，记录 RViz2 版本、GPU/软件渲染设置、显示项组合及视频/日志；本次无这些原始材料。
+
+### 18. `obstacle_stop.py` 不触发、方向异常或停不下来
+
+**先分清验证范围**：该节点已实车基本验证的是“正前方 ±30°、最近有效距离小于 30 cm → `/cmd_vel` 后退；障碍移开后停止；雷达前向对齐”。它不识别车后和侧方，也没有规划、转向或前进逻辑；障碍在触发区外、在车后、读数无效或 `/scan` 没有数据时，不应期待它触发。实车运动前保持低速、车后净空并保证能立即物理断电。
+
+**只读排查顺序**：
+
+1. 先确认 Bringup 与雷达链路正常，按[每日 runbook 第 10 节](leap-ros2-daily.md)从仓库根目录用 `python3 experiments/01-leap-ros2/obstacle_stop.py` 启动。预期先看到 `[INFO] obstacle_stop started`，命中时看到 `[WARN] Obstacle at ... stopping/backing`。不要在 `move.sh`、手柄或旧速度发布源仍运行时测试；节点持续以 10 Hz 发布 `/cmd_vel`，障碍仍在时会刷新 0.5 秒后退窗口，障碍刚移开也可能继续倒退到窗口到期。
+2. 若没有日志，先核对 `/scan` 是否仍在发布、前方障碍是否进入 ±30° 与 30 cm 内；节点用 `BEST_EFFORT` 订阅，忽略超出 `range_min`/`range_max` 或非有限的读数。雷达前向是交接实测确认的，原始扇区映射/安装外参仍未归档，不能只凭实物朝向猜测。
+3. 若日志命中但轮子未按预期动作，先物理断电，再查旧 publisher、`/cmd_vel` 发布者与微 ROS/硬件链路，不要叠加新的运动命令或先改雷达参数。方向、停止或刹车距离异常时，停止继续实车试验，记录时间戳、日志和现场条件后再定位。
+4. **安全边界**：它只监测正前方，后退时不看车后；无有效前向读数就直接返回，没有独立扫描丢失告警/watchdog（最后的 `back_until` 到期仍会发零）。`Ctrl+C` 的 `finally` 只尽力补发一次零速度，强杀、断电或通信异常都不保证生效。出现异常运动先切断电源；完整经过、代码边界和待补测试见[最小避障闭环记录](../journal/2026-12-29-obstacle-stop-minimal-loop.md)。
 
 ## 不能停车的排查顺序
 
