@@ -1,6 +1,8 @@
 # SLAM 建图链路：编译导航包、处理 launch 硬编码并确认 `/map`
 
 > 记录日期：2027-01-01。依据当天交接的进展总结整理；未提供的原始日志、地图文件、建图面积/质量数据、截图和性能指标不补写。
+>
+> **后续更新（2027-01-01 晚间）**：本文保留当天较早时“最小链路已通、尚未走图保存”的历史状态。晚间已调低 `mapper_params_online_async_1hz.yaml` 触发阈值、重建并重启，地图随低速移动更新，完成一圈回环并保存 `maps/leap_lab_v1.{pgm,yaml}` 与 `config/leap_slam.rviz`；`start_rviz2.sh` 经实机验证正常显示 RobotModel。地图质量/重载与 Nav2 仍未验收，最新记录见[SLAM 实车建图、回环存图与 RViz2 环境封装](2027-01-01-slam-map-save-and-rviz.md)。
 
 ## 基本信息
 

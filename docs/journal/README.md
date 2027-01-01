@@ -19,6 +19,7 @@
 | 2026-12-29 | bringup、完整 TF、`/odom` 与 `/scan`：感知链路首次接通 | M1.3 进行中；M1.4 部分完成；TF 前置推进 | `chuyun_bringup` 构建并启动，预置 EKF 发布 `odom → base_footprint`（约 29 Hz），完整 TF 已见；`/odom` 有 pose/twist，`/scan` 约 10 Hz、`laser_frame`；`odom` 缺失阻塞解除，但当时最小避障闭环、SLAM 与正式 Nav2 验证仍未完成；同日稍后的最小闭环基本验证见下一行 | [bringup 与感知链路](2026-12-29-bringup-tf-odom-scan.md) |
 | 2026-12-29 | 最小避障闭环：前方近场触发后退，障碍移开后停止 | M1.8 进行中（基本行为已实车验证）；M1.3/M1.4 进行中 | `obstacle_stop.py` 订阅 `/scan` 前向 ±30°，30 cm 内以 `-0.10 m/s` 后退并刷新 0.5 秒窗口；实车确认后退方向、障碍移开后停止、雷达前向对齐。硬编码且无后向保护/独立扫描 watchdog，量化、重复性与完整过关证据待补 | [最小避障闭环](2026-12-29-obstacle-stop-minimal-loop.md) |
 | 2027-01-01 | SLAM 建图链路：编译导航包、修复 launch 硬编码并确认 `/map` | M1.6 进行中；M1.3/M1.4/M1.8 仍未完整过关 | 构建 `chuyun_navigation2`，移除建图 launch 中 `/root/slam_ws/install/slam_toolbox` 的非本机路径检查；`/slam_toolbox`、`/map`、`/map_metadata` 与 `map → odom` 已出现。新增 `start_leap_stack.sh`（本地模拟验证，未整套实车走查）；地图质量、遥控走图、保存/重载与 Nav2 未验收 | [SLAM 建图链路](2027-01-01-slam-mapping-link.md) |
+| 2027-01-01 晚间 | SLAM 实车建图、回环存图与 RViz2 环境封装 | M1.6 进行中（基本建图/存图有证据）；M1.7 待启动 | 用 `start_rviz2.sh` 完整 source 后 RobotModel 正常，解除 `package://` mesh 误报；调低 slam_toolbox 触发阈值并重建后地图随移动更新，一圈回环并保存 `maps/leap_lab_v1.{pgm,yaml}` 与 `config/leap_slam.rviz`。重载、重复性、质量量化和 Nav2 未验收 | [SLAM 地图保存与 RViz2](2027-01-01-slam-map-save-and-rviz.md) |
 
 ## 当前还没有完成的实验
 
@@ -27,6 +28,6 @@
 - [x] TF 前置：启动 `chuyun_bringup` 后，预置 EKF 已提供 `odom → base_footprint`，完整 TF 已由 `view_frames` 和 `/odom` 数据确认；不再需要自写动态 TF 节点。
 - [ ] 最小安全闭环加固与 M1.8 完整过关：`obstacle_stop.py` 已实车验证前方 ±30°、30 cm 内触发低速后退、障碍移开后停止；继续补可配置参数、带时间戳的重复测试、检测→零速度延迟、实际刹停距离/后退总位移、误/漏触发与失败模式，参数硬编码、无后向保护/独立扫描丢失 watchdog 的边界仍须处理。
 - [ ] M1.5 EKF 对比实验：上游预置 EKF 已运行，但原始里程计与融合结果对比、误差和异常场景尚未验证。
-- [ ] M1.6 SLAM 建图：2027-01-01 建图最小链路已打通（`/slam_toolbox`、`/map`、`map → odom`）；继续在 RViz2 看地图、低速遥控走图，保存到 `~/physical-ai-lab/maps/` 并重启加载，验收地图质量/覆盖/闭环/长期表现。当前不能勾选过关。
-- [ ] M1.7 Nav2 点到点导航：`odom` TF 阻塞已解除，SLAM 已能发布 `map → odom`，但尚未正式跑完整导航；先完成地图走图/保存/重载，再进入 Nav2。
+- [ ] M1.6 SLAM 建图：2027-01-01 上午打通最小链路，晚间已实车低速走图、回环并保存一次地图与 RViz2 配置到 `maps/leap_lab_v1.{pgm,yaml}`、`config/leap_slam.rviz`。继续做重启后 `map_server` 重载、重复建图/回环、质量/覆盖/闭环与资源量化；保存完成不等于 M1.6 全部过关。
+- [ ] M1.7 Nav2 点到点导航：`odom` TF 阻塞已解除，已保存地图；Nav2 尚未启动验证。下一步 P3：停掉 mapping，加载已保存地图启动 Nav2 并发 `2D Goal Pose`，记录路径、代价地图、恢复与失败模式；同时保留 M1.6 重载/质量与 M1.8 量化安全待办。
 - [ ] M1.8 30 cm 障碍急停闭环（与上面的最小安全闭环是同一项）：基本后退/停止响应已实车验证，但尚未满足全部量化、可重复性与安全验收条件。

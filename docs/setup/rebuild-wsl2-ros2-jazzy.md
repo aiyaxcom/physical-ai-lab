@@ -2,7 +2,7 @@
 
 > 适用场景：在新电脑上从零重建 Windows + WSL2 上位机环境。
 >
-> 来源：根据 2026-12-26 新电脑实际配置流程总结（最终版 v3）整理；2026-12-29 按实机进展更新第 12 节、速查表与验收清单（`chuyun_bringup`、完整 TF、`/odom`、`/scan` 首次验证）。2027-01-01 再增补 `chuyun_navigation2` 构建、SLAM 建图 launch 硬编码处理与最小链路验证；未验收边界不变。
+> 来源：根据 2026-12-26 新电脑实际配置流程总结（最终版 v3）整理；2026-12-29 按实机进展更新第 12 节、速查表与验收清单（`chuyun_bringup`、完整 TF、`/odom`、`/scan` 首次验证）。2027-01-01 先增补 `chuyun_navigation2` 构建、建图 launch 硬编码与最小链路，晚间再更新调低 slam_toolbox 触发阈值、地图随移动更新、一圈建图与保存地图/RViz2 配置、`start_rviz2.sh` 实机显示 RobotModel；下一步 Nav2，重载及质量量化仍未验收。
 >
 > 相关文档：[环境与重建记录](environment.md) · [每日 runbook](<../runbooks/leap-ros2-daily.md>) · [故障排查](<../runbooks/leap-ros2-troubleshooting.md>) · [项目状态](<../../STATUS.md>)
 
@@ -379,18 +379,19 @@ ros2 topic pub /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.0}, angular: {z:
 | Agent 一直等待 | 确认串口和波特率后，按 ESP32 的 EN 复位键重试 |
 | 小车一上电就走 | 先确保物理安全和旧发布源已清理，按安全流程先发零速度；异常时先切断电源 |
 | RViz2 发热或占用过高 | 把 Frame Rate 调到 10–15，关闭不必要的显示项，验证完关闭 RViz2；若同时开 TF 后模型成“管子”，先取消 TF 显示并读故障排查第 17 条，不要先重装 URDF |
-| RViz2 报 `package://` 资源失败，或找不到 `rviz2` / `chuyun_description` | 关闭旧窗口，从仓库根目录用 `bash scripts/start_rviz2.sh`（其他工作空间可加 `--ws <目录>`）重新加载并校验环境；它只启动显示层，不替代 bringup/SLAM。先读每日 runbook 第 9.4 节与故障排查第 21 条，别把缺包或资源路径问题都归咎于没 source |
+| RViz2 报 `package://` 资源失败，或找不到 `rviz2` / `chuyun_description` | 关闭旧窗口，从仓库根目录用 `bash scripts/start_rviz2.sh`（其他工作空间可加 `--ws <目录>`）重新加载并校验环境；它只启动显示层，不替代 bringup/SLAM。该封装已修复 AMENT 误报并实机正常显示 RobotModel。先读每日 runbook 第 9.4 节与故障排查第 21 条，若仍失败再区分包资源路径与缺包 |
 | 每次拔插 USB 或重启 WSL 后串口不可用 | 必须重新执行 `usbipd attach` |
 | 直接编译 `chuyun_description` 失败或找不到 `leap_interfaces`，或需要 bringup | 先在 `~/leap_ros_ws` 构建 `leap_interfaces` 并 source，再构建 `chuyun_description`；bringup 及依赖用 `colcon build --packages-up-to chuyun_bringup`，加载覆盖层后启动 `chuyun_bringup.launch.py`，见第 12 节 |
 | Nav2 报 `odom` 不存在或等待 `base_link` 到 `odom` 超时 | 若只启动描述包则缺 `odom → base_footprint`；2026-12-29 已确认 `chuyun_bringup` 的预置 EKF 提供完整 TF。先按第 12 节确认 bringup 正在运行且未重复发布，查 `view_frames`、`/odom`、日志与发布者；不要自写重复 TF。早期阻塞已解除，但修复后完整 Nav2 尚未正式验收；最小避障基本响应已实车验证，先补 M1.8 过关证据 |
 | 建图 launch 报 `RuntimeError: Source SLAM Toolbox required; source /root/slam_ws/install/local_setup.bash` | 2027-01-01 定位到 `slam_toolbox_mapping.launch.py` 把期望前缀硬编码为 `/root/slam_ws/install/slam_toolbox`。按第 12.6 节删除/注释检查，注意 `install` 副本重建可能被覆盖；当前补丁源码位置未归档。先核对 `chuyun_navigation2` 已构建、环境已加载；缺包报错另查 |
+| 建图节点在跑、小车在动，但 `map → odom` 冻结、地图不更新 | 先查第 12.6 节的 slam_toolbox 触发阈值（本机已定位：慢速走图未达到原阈值）；确认用了修改后的 mapper 参数、重新编译并 source，并核对 `/scan` QoS、TF、时间戳和 `Message Filter dropping ... queue is full` 日志，不要先归咎 EKF |
 | `start_leap_stack.sh` 启动的 tmux 栈看不到 `/map` 或反复失败 | 该脚本仅便利封装、只有本地模拟验证且不等健康就绪；先读故障排查第 20 条与每日 runbook 第 11.6 节。用 tmux 查看各窗口、检查串口和硬编码报错，不把 `--replace` 当清场/急停 |
 
 更多日常故障的分层定位见[故障排查](<../runbooks/leap-ros2-troubleshooting.md>)。
 
 ## 12. 可选：恢复 `~/leap_ros_ws`、启动 `chuyun_bringup` 并验证 TF、感知与 SLAM（2027-01-01 更新）
 
-这一节用于需要机器人模型、状态估计、雷达/里程计、建图或导航的环境；**不是每次仅手动点动都必需**。2026-12-26 首次验证了描述包、RViz2 模型与静态树；2026-12-29 实机增量构建并启动 `chuyun_bringup`，预置 EKF 补齐完整动态 TF，`/odom`、`/scan` 首次确认有数据；`obstacle_stop.py` 的最小“前方近场触发后退、障碍移开后停止”响应已实车基本验证。2027-01-01 增量构建 `chuyun_navigation2`，处理建图 launch 的 `/root/slam_ws` 硬编码后手动启动，观察到 `/slam_toolbox`、`/map`、`/map_metadata` 与 `map → odom`，SLAM 最小链路已打通；仍没有地图质量/覆盖/闭环、实拍 RViz、保存/重载或完整导航验收记录。新增 `scripts/start_rviz2.sh` 每次重新加载并校验环境后前台启动 RViz2；已修复初版 `AMENT_PREFIX_PATH` 精确匹配误报，修复后以仅替换 `exec` 行的副本通过真实 WSL 只读预检（到启动边界），并在隔离模拟（含包级 AMENT 条目）下通过 77 项回归断言，**尚未通过它实际打开真实 GUI**。**完整 Nav2、M1.8 完整过关（配置化、量化与失败边界）、原始/融合 EKF 对比、IMU 独立数据/安装外参和长期稳定性尚未验收**。见[每日 runbook 第 9、10、11 节](<../runbooks/leap-ros2-daily.md>)、[SLAM 建图链路记录](<../journal/2027-01-01-slam-mapping-link.md>)、[bringup 与感知记录](<../journal/2026-12-29-bringup-tf-odom-scan.md>)及[最小避障闭环记录](<../journal/2026-12-29-obstacle-stop-minimal-loop.md>)。
+这一节用于需要机器人模型、状态估计、雷达/里程计、建图或导航的环境；**不是每次仅手动点动都必需**。2026-12-26 首次验证了描述包、RViz2 模型与静态树；2026-12-29 实机增量构建并启动 `chuyun_bringup`，预置 EKF 补齐完整动态 TF，`/odom`、`/scan` 首次确认有数据；`obstacle_stop.py` 的最小“前方近场触发后退、障碍移开后停止”响应已实车基本验证。2027-01-01 增量构建 `chuyun_navigation2`，处理建图 launch 的 `/root/slam_ws` 硬编码后手动启动，观察到 `/slam_toolbox`、`/map`、`/map_metadata` 与 `map → odom`。**晚间进一步解决地图不更新**：慢速走图未达到原阈值，调低 `mapper_params_online_async_1hz.yaml` 的触发阈值并重建后，移动时 `map → odom` 变化、地图随车扩展；低速走完一圈并回起点附近做 loop closure，保存 `maps/leap_lab_v1.{pgm,yaml}` 与 `config/leap_slam.rviz`。`scripts/start_rviz2.sh` 重新加载两层环境后，早期 `package://` mesh 解析失败消失，RobotModel 实机正常显示；封装也已修复 AMENT 误报、通过 WSL 只读预检与 77 项隔离模拟断言。**当前唯一主线待办是 P3：启动 Nav2 加载保存地图并在 RViz2 发目标验证**。地图质量/覆盖量化、保存后重启重载、Nav2 正式运行、M1.8 完整过关（配置化、量化与失败边界）、原始/融合 EKF 对比、IMU 独立原始数据/安装外参和长期稳定性尚未验收。见[每日 runbook 第 9、10、11 节](<../runbooks/leap-ros2-daily.md>)、[SLAM 建图与地图保存记录](<../journal/2027-01-01-slam-map-save-and-rviz.md>)、[SLAM 建图链路记录](<../journal/2027-01-01-slam-mapping-link.md>)、[bringup 与感知记录](<../journal/2026-12-29-bringup-tf-odom-scan.md>)及[最小避障闭环记录](<../journal/2026-12-29-obstacle-stop-minimal-loop.md>)。
 
 ### 12.1 拉取工作空间并按已验证顺序构建
 
@@ -432,7 +433,7 @@ colcon build --packages-select chuyun_navigation2
 source install/setup.bash
 ```
 
-交接报告该命令构建成功，当前覆盖层随后能启动建图 launch。它是当前工作空间的增量记录，不是干净环境重建：`slam_toolbox` 等依赖的独立安装来源、上游 commit、构建耗时/警告和全部包的安装清单未归档。新机缺 `slam_toolbox` 时要另查安装，不能用修改硬编码替代装包。下文保留手动命令作为理解和回退；本机若已用 tmux，可按[每日 runbook 第 11.6 节](<../runbooks/leap-ros2-daily.md>)使用 `scripts/start_leap_stack.sh`（仅本地模拟，尚未整套实机走查）。
+交接报告该命令构建成功，当前覆盖层随后能启动建图 launch。晚间修改映射配置后，又以 `source /opt/ros/jazzy/setup.bash && cd ~/leap_ros_ws && source install/setup.bash && colcon build --packages-select chuyun_navigation2 && source install/setup.bash` 同路径重建并重启建图。它是当前工作空间的增量记录，不是干净环境重建：`slam_toolbox` 等依赖的独立安装来源、上游 commit、构建耗时/警告和全部包的安装清单未归档。新机缺 `slam_toolbox` 时要另查安装，不能用修改硬编码替代装包。下文保留手动命令作为理解和回退；本机若已用 tmux，可按[每日 runbook 第 11.6 节](<../runbooks/leap-ros2-daily.md>)使用 `scripts/start_leap_stack.sh`（仅本地模拟，尚未整套实机走查）。
 
 ### 12.2 启动 bringup（模型 + 预置 EKF + TF）
 
@@ -480,12 +481,12 @@ odom
 
 ### 12.4 RViz2 检查与资源控制
 
-- **优先用 `bash scripts/start_rviz2.sh` 启动显示层**（仓库根目录；其他工作空间可加 `--ws <目录>`）：封装每次在子 shell 中重新 source `/opt/ros/jazzy/setup.bash` 与所选 `~/leap_ros_ws/install/setup.bash`，确认 `ROS_DISTRO=jazzy`、`rviz2` 可执行、`ros2 pkg prefix rviz2` 成功、`chuyun_description` 来自所选工作空间的 `install` 后才 `exec rviz2`，其余参数原样透传（封装自己的帮助用 `--help`，向 RViz2 透传 `--help` 用 `-- --help`）。`AMENT_PREFIX_PATH` 只打印作诊断，不再要求包含裸 `install`（真实值通常是包级前缀；2027-01-01 修复了该误报）。它只启动可视化，不启动或清理 Agent/bringup/SLAM、不发速度；若报 `package://` 或包来源错误，先读故障排查第 21 条。
-- Fixed Frame 设 `odom`，Add → RobotModel、TF 并检查状态；交接报告 RobotModel 的 Status 正常，说明 URDF / mesh 可加载。
-- 同时勾选 TF 时模型一度显示成“管子”，取消勾选 TF 后恢复正常；根因没有定论，交接推测为 WSL2 软件渲染下同时渲染 RobotModel 与 TF 的刷新/资源竞争，不代表核心 TF 丢失，不要先重装 URDF。
-- TF 仅在需要时勾选，把 Frame Rate 调到 10–15，关闭不必要显示项；验证完即可关闭 RViz2，需要时再开，减少 WSL2 软件渲染负载和发热。交接未报告或归档 RViz2 LaserScan 显示、性能指标或复现视频。
+- **优先用 `bash scripts/start_rviz2.sh` 启动显示层**（仓库根目录；其他工作空间可加 `--ws <目录>`）：封装在前台子 shell 中重新 source `/opt/ros/jazzy/setup.bash` 与所选 `~/leap_ros_ws/install/setup.bash`，确认环境、`rviz2` 与 `chuyun_description` 的包来源后 `exec rviz2 "$@"`，其余参数原样透传，并打印 `AMENT_PREFIX_PATH` 供诊断（值通常是包级前缀；早期要求包含裸 `install` 的误报已修复）。**晚间实机通过该脚本启动后 RobotModel 正常显示，`package://chuyun_description/...` mesh 报错消失**。它只启动可视化，不启动或清理 Agent/bringup/SLAM、不发速度；若报 `package://`，先确认完整环境与 STL 是否实际存在，再读故障排查第 21 条。
+- RViz2 的 `Fixed Frame` 按当前视图选择：只看 bringup 的模型/TF 时用 `odom`，建图/导航看地图时用 `map`。Add → RobotModel 应显示正常模型；TF 显示和 LaserScan/Map 按需添加。STL 位于 `~/leap_ros_ws/install/chuyun_description/share/chuyun_description/meshes/leap_ros/`（交接已确认文件存在）。
+- 早期交接记录：同时勾选 TF 时模型一度显示成“管子”，取消 TF 后恢复；根因没有定论，交接推测为 WSL2 软件渲染下刷新/资源竞争，不代表核心 TF 丢失，不要先重装 URDF。晚间 RobotModel 正常显示的是模型检查结果，不是该现象根因已量化。
+- TF 仅在需要时勾选，把 Frame Rate 调到 10–15，关闭不必要显示项；RViz2 在 WSL2 下软件渲染负载高、容易发热，验证完即可关闭，需要时再开。**已保存本机建图显示配置** `~/physical-ai-lab/config/leap_slam.rviz`，下次可直接 `bash scripts/start_rviz2.sh -d ~/physical-ai-lab/config/leap_slam.rviz`；保存了配置不等于已验收自动加载后的全部显示项。
 - 日常故障分层见[故障排查第 14、17、21 条](<../runbooks/leap-ros2-troubleshooting.md>)。
-- **验证边界**：`start_rviz2.sh` 已通过 WSL 语法/可执行/帮助检查；误报修复后以仅替换最后 `exec` 行的副本在真实 WSL 环境预检到启动边界，与隔离模拟的 77 项回归断言（含包级 AMENT 条目）均通过；这些验证不等于已用封装打开真实 RViz2 窗口。真实开窗、参数透传、`package://` 模型显示与关闭仍待走查；以前手动实机模型检查也不自动转记为封装验收。
+- **验证边界**：`start_rviz2.sh` 修复 `AMENT_PREFIX_PATH` 精确匹配误报后，以仅替换最后 `exec` 行的副本在真实 WSL 环境预检到启动边界，隔离模拟通过 77 项回归断言；晚间交接报告实际使用后 RobotModel 正常。尚无真实屏幕截图、完整参数透传/关闭专项记录或 WSL2 渲染性能数据，不能把已完成的基本 GUI 模型显示外推为全部 GUI 测试通过。
 
 ### 12.5 只读检查 `/odom` 与 `/scan`
 
@@ -502,27 +503,27 @@ ros2 topic echo /scan --once
 
 - `/odom`：`frame_id: odom`、`child_frame_id: base_link`，pose/twist 有数据。这是消息头，TF 链仍为 `odom → base_footprint → base_link`；持续频率、原始漂移、EKF 输入/输出/参数与融合收益未归档。
 - `/scan`：话题存在，约 10 Hz；`frame_id: laser_frame`、`angle_min: 0.0`、`angle_max: ~6.2657`、`angle_increment: ~0.01745`、`range_min: ~0.02`、`range_max: 12.0`，数据正常。原始测距数组、异常样本、至少 5 分钟连续记录和正前方扇区映射未归档。
-- `/imu`：预置 EKF 配置以 IMU 为输入，但没有独立话题频率/数值、轴向、安装外参或型号接口的验收记录；不能把 `imu_link` 或 EKF 配置当作 IMU 已单独验证。
+- `/imu`：晚间交接报告约 **27–28 Hz**；预置 EKF 配置 `frequency: 30.0`，以 IMU 和轮式里程计为输入，`/odom` 约 23–25 Hz、`/odom/ekf_input` 为 EKF 输入适配后的里程计。原始 `/imu` 的数值/协方差、轴向、安装外参或型号接口仍没有验收记录，不能把频率报告或 `imu_link` 当作 IMU 已完成标定验证。
 
-### 12.6 SLAM 建图最小链路：构建、处理硬编码并验证 `map → odom`（2027-01-01）
+### 12.6 SLAM 建图：处理硬编码、调低阈值、走图与保存地图（2027-01-01）
 
-**用途与前置**：这一小节只帮助你复现已报告的建图最小链路，不是地图质量验收或完整 Nav2 教程。`chuyun_bringup` 与 micro-ROS 基础链路按本节前述步骤/实际启动顺序准备好；先完成 12.1 的 `chuyun_navigation2` 增量构建，后续终端都加载 `/opt/ros/jazzy/setup.bash` 和 `~/leap_ros_ws/install/setup.bash`，不要重复启动第二个 TF 发布者。
+**用途与前置**：`chuyun_bringup` 与 micro-ROS 基础链路正常，按 12.1 构建 `chuyun_navigation2`；后续终端都加载 `/opt/ros/jazzy/setup.bash` 和 `~/leap_ros_ws/install/setup.bash`，不要重复启动第二个 TF 发布者。早期先确认了建图最小链路，晚间再让地图随移动更新并完成一圈建图与保存。
 
-**已知错误与兼容处理**：直接启动建图时曾报：
+**第一步：处理建图 launch 的硬编码前缀**。直接启动时曾报：
 
 ```text
 RuntimeError: Source SLAM Toolbox required; source /root/slam_ws/install/local_setup.bash
 ```
 
-原因是 `slam_toolbox_mapping.launch.py` 把作者的 `/root/slam_ws/install/slam_toolbox` 写成期望前缀，并比较 `os.path.realpath(get_package_prefix('slam_toolbox'))`。2027-01-01 交接记录通过删除或注释该检查解决。当前已知生效位置是部署副本：
+原因是 `slam_toolbox_mapping.launch.py` 把作者的 `/root/slam_ws/install/slam_toolbox` 写成期望前缀，并比较 `os.path.realpath(get_package_prefix('slam_toolbox'))`。当前已知生效位置是部署副本：
 
 ```text
 ~/leap_ros_ws/install/chuyun_navigation2/share/chuyun_navigation2/launch/slam_toolbox_mapping.launch.py
 ```
 
-可直接检查该副本，或先定位源码后修改再重建；上游源码准确位置/commit 与补丁 diff 未归档。用 `colcon build` 重建可能覆盖 install 副本，之后先确认补丁是否仍生效。处理硬编码的前提是环境里确实有 `slam_toolbox`；如果缺包，应按实际缺失的包解决安装并核对 overlay，不能把路径检查失败当作已修复。不要直接照搬到不认识的 launch 中，也不要把自己机器的次要修改提交给上游而不核实。
+交接记录通过删除或注释该硬编码检查解除误报；可检查该副本，或定位源码修改后再 `colcon build --packages-select chuyun_navigation2`。上游准确 commit 与原始补丁 diff 未归档，且重建可能覆盖 `install` 副本；**调参重建后仍要确认 launch 检查未复发**。前提是环境确实有 `slam_toolbox`；缺包应解决安装和 overlay，不能把路径检查误报当作缺包，也不要照搬到无关 launch。
 
-**手动启动并验证**：bringup 已有完整 TF 后，在另一个终端：
+**第二步：启动建图节点**。bringup 已提供完整 TF 后，在另一终端加载同一环境并运行：
 
 ```bash
 source /opt/ros/jazzy/setup.bash
@@ -530,32 +531,76 @@ source ~/leap_ros_ws/install/setup.bash
 ros2 launch chuyun_navigation2 slam_toolbox_mapping.launch.py
 ```
 
-保持它运行，在另一终端（同样加载环境）只读检查：
+早期只读观察有 `/slam_toolbox`、`/map`、`/map_metadata`（约 1 Hz）、`map → odom`，TF 链 `map → odom → base_footprint → base_link → laser_frame` 完整；`/scan` 约 10 Hz、`frame_id: laser_frame`、QoS `BEST_EFFORT`，slam_toolbox 订阅也是 `BEST_EFFORT`，时间戳与系统时间无持续大偏差。**仅有节点、话题和 TF 出现不等于地图会在低速走图时更新**。
 
-```bash
-ros2 node list | grep slam
-ros2 topic list | grep -E "map|scan|odom"
-ros2 run tf2_ros tf2_echo map odom
+**第三步：地图不更新时的定位与修复**。症状是小车能移动、`/odom` 和 `/odometry/filtered` 明显变化，但 `map → odom` 长期冻结、RViz2 地图不扩展；mapping 日志可出现：
+
+```text
+Message Filter dropping message: frame 'laser_frame' ... queue is full
 ```
 
-2027-01-01 交接观察到节点 `/slam_toolbox`，话题 `/map`、`/map_metadata`、`/odom`、`/odom/ekf_input`、`/odometry/filtered`、`/scan`、`/slam_toolbox/scan_visualization`，以及 `map → odom` 动态 TF；这证明 `/scan` + `/odom` + TF → `slam_toolbox` → `/map` + `map → odom` 的最小链路成立。原始输出、`/map` 频率/尺寸/覆盖率、闭环、资源消耗与地图质量数据未归档。
+排查 QoS、TF、EKF 和时间戳后，确认直接原因是 `mapper_params_online_async_1hz.yaml` 的触发阈值对慢速建图太高；在源码 `~/leap_ros_ws/src/chuyun_navigation2/config/mapper_params_online_async_1hz.yaml` 做如下调整：
 
-**RViz2 与下一步走图**：需要 RViz2 时从仓库根目录用 `bash scripts/start_rviz2.sh` 启动（它不会替你启动 bringup 或 SLAM mapping；环境校验/参数/验证边界见 12.4 与每日 runbook 第 9.4 节）。Fixed Frame 用 `map`，Map 的 QoS 用 `Transient Local`，LaserScan 用 `Best Effort`；这是操作指导，未归档实际画面/地图效果。验证完关掉 RViz2，减少 WSL2 软件渲染负担。下一步是低速遥控走一圈，观察建图并评估质量，再保存与重载；不能把当前状态写成“地图已验收”。计划使用的地图目录是 `~/physical-ai-lab/maps/`，建议先 `mkdir -p ~/physical-ai-lab/maps`；交接给出的存图命令以下，但保存/文件生成/重载尚未实际验证，`<地图名>` 需替换为安全文件名：
+| 参数 | 原值 | 本机调整后 |
+| --- | --- | --- |
+| `minimum_travel_distance` | `0.5` | `0.2` |
+| `minimum_travel_heading` | `0.5` | `0.2` |
+| `minimum_time_interval` | `0.5` | `0.2` |
+| `map_update_interval` | `1.0` | `0.5` |
+| `transform_timeout` | `0.2` | `0.5` |
 
-```bash
-ros2 run nav2_map_server map_saver_cli -f ~/physical-ai-lab/maps/<地图名>
+```yaml
+# 本机调整后的相关项
+minimum_time_interval: 0.2
+transform_timeout: 0.5
+minimum_travel_distance: 0.2
+minimum_travel_heading: 0.2
+map_update_interval: 0.5
 ```
 
-**一键启动栈**：本机可用 `scripts/start_leap_stack.sh` 在 tmux 的 `agent`、`bringup`、`mapping` 三个窗口分别启动当前三条命令，用法与安全边界见[每日 runbook 第 11.6 节](<../runbooks/leap-ros2-daily.md>)和[故障排查第 20 条](<../runbooks/leap-ros2-troubleshooting.md>)。脚本只通过隔离模拟测试，尚未整套实机走查；它不清旧发布者、不发零速度、不判定就绪，不能替代上述手动核对。
+然后重新编译并加载覆盖层，再重启 `slam_toolbox_mapping.launch.py`：
 
-### 12.7 接下来做什么
+```bash
+cd ~/leap_ros_ws
+source /opt/ros/jazzy/setup.bash
+colcon build --packages-select chuyun_navigation2
+source install/setup.bash
+```
 
-1. **SLAM 从最小链路走到可验证地图**：RViz2 看 `/map` 与 `/scan`，低速遥控走一圈，评估地图的覆盖/形状/漂移与闭合理想情况，保存到 `~/physical-ai-lab/maps/`，再验证重载与定位用途。交接仅有节点、话题和 `map → odom` 的出现证据，地图质量、保存与重载均未完成。
-2. **保留并补齐 M1.8 最小安全闭环的过关证据**：2026-12-29 的 `experiments/01-leap-ros2/obstacle_stop.py` 已实车基本验证：`BEST_EFFORT` 订阅 `/scan`，只看正前方 ±30°，最近有效距离小于 30 cm 时以 10 Hz 发布 `/cmd_vel`、以 `-0.10 m/s` 后退并刷新 0.5 秒窗口，障碍移开后停止；确认了后退方向、停车行为和雷达前向对齐。运行与边界见[每日 runbook 第 10 节](<../runbooks/leap-ros2-daily.md>)。参数仍硬编码、仅前向、不看车后、无独立扫描丢失 watchdog；检测到零速度的延迟、实际刹停距离/后退总位移、重复性、误/漏触发、失败模式与退出补零的独立实车证据尚未补。先低速、软质障碍、车后净空并可立即断电，不要用手或身体阻挡；补齐配置化、带时间戳的重复测试和安全边界，不能把基本响应写成完整避障。SLAM 最小链路可独立推进，不勾销 M1.8。
-3. **然后进入 Nav2 正式运行验收**：早期 `controller_server` 报 `Timed out waiting for transform from base_link to odom`、`Invalid frame ID "odom" ... frame does not exist`，当时只到静态树；2026-12-29 启动 bringup 后该前置阻塞解除，2027-01-01 又有 `map → odom`，但尚未正式跑完整导航。完成地图保存/重载与安全准备后，低速验证生命周期、TF、costmap、定位、规划与导航，切勿跳过安全项；不要反复重启或调参掩盖其他层问题。
-4. **补证据与脚本实机走查**：传感器型号/接口/供电/安装方向与外参，`/imu` 与 `/odom` 来源和频率，激光雷达与 IMU 两传感器至少 5 分钟稳定性，原始轮式里程计 vs 预置 EKF 对比，RViz2 性能/根因和 LaserScan/扇区标定；另在真实串口/车体条件下走查 `start_leap_stack.sh` 的三窗口启动、退出与串口释放，并在真实 WSL 图形会话走查 `start_rviz2.sh` 的开窗、参数透传、`package://` 模型显示与关闭。交接未提供的原始日志、图、性能数字、延迟与刹停距离不要写成已归档。
+调整后，小车移动时 `map → odom` 开始变化、RViz2 地图随移动更新和扩展，证实根因是触发阈值而非 TF、QoS 或 EKF 故障。参数是本次低速场地调校值，不是普适最优；原阈值曾让手动慢速走图几乎不触发 scan matching。`Message Filter dropping` 日志本身也不能单独当作根因证据，判断依据是排查后调阈值并观察到前后行为变化。具体构建警告、调参前后定量对比和生效参数原始输出未归档。
 
-完整命令边界见[每日 runbook 第 9、10、11 节](<../runbooks/leap-ros2-daily.md>)、[故障排查第 15–21 条](<../runbooks/leap-ros2-troubleshooting.md>)、[最小避障闭环记录](<../journal/2026-12-29-obstacle-stop-minimal-loop.md>)与 [SLAM 建图链路记录](<../journal/2027-01-01-slam-mapping-link.md>)；状态见[STATUS](../../STATUS.md) 与 [ROADMAP](../../ROADMAP.md)。
+**第四步：RViz2 低速走图、闭环与存图（已完成基本流程）**。从仓库根目录加载已保存配置启动显示层：
+
+```bash
+bash scripts/start_rviz2.sh -d ~/physical-ai-lab/config/leap_slam.rviz
+```
+
+交接确认建图时在 RViz2 中可见 `/map`、`/scan` 与 RobotModel。已保存的 `config/leap_slam.rviz` 实际使用 Fixed Frame `map`、Frame Rate 10，含 RobotModel、TF、Map、LaserScan；Map 为 `Transient Local`/`Reliable`、LaserScan 为 `Volatile`/`Reliable`。直接加载该配置即可，`/scan` 节点侧的 `BEST_EFFORT` 与 slam_toolbox 订阅兼容不要混为 RViz2 配置值。`start_rviz2.sh` 在完整 source 后正常显示 RobotModel，早期 `package://` mesh 报错消失；若仍失败见 12.4 与故障排查第 21 条。键盘遥控默认速度偏快，优先低速：
+
+```bash
+ros2 run teleop_twist_keyboard teleop_twist_keyboard --ros-args -p speed:=0.15 -p turn:=0.5
+```
+
+交接提到 `start_teleop.sh`，但检查仓库与 WSL 的 `scripts/` 均未找到，故这里只给实际可用的 `ros2 run` 命令，不把缺失脚本写成已有入口。保持 micro-ROS Agent、bringup、mapping 运行，先低速短步确认地图更新，再走完一圈并回到起点附近触发 loop closure；交接报告地图已更新、走图与闭环完成，保存到：
+
+```text
+~/physical-ai-lab/maps/leap_lab_v1.pgm
+~/physical-ai-lab/maps/leap_lab_v1.yaml
+~/physical-ai-lab/config/leap_slam.rviz
+```
+
+地图文件已在仓库中；如需重新保存同名地图，可使用 `ros2 run nav2_map_server map_saver_cli -f ~/physical-ai-lab/maps/leap_lab_v1`。本次只归档了地图确认与文件，不含原始 rosbag/日志、覆盖率/精度/面积量化、实拍建图截图或性能数据；**保存后重启重载与用该地图完成定位/Nav2 尚未验收**。验证完关闭 RViz2 减少 WSL2 软件渲染负载。
+
+**一键启动栈的边界**：`scripts/start_leap_stack.sh` 可在 tmux 的 `agent`、`bringup`、`mapping` 三个窗口分别启动当前命令，用法和安全边界见[每日 runbook 第 11.6 节](<../runbooks/leap-ros2-daily.md>)与[故障排查第 20 条](<../runbooks/leap-ros2-troubleshooting.md>)。脚本仅通过隔离模拟测试，尚未整套实机走查；它不替你清旧发布者、换 mapper 配置、发零速度或判定就绪，不能替代上面的手动核对。
+
+### 12.7 接下来做什么：进入 P3 Nav2 导航
+
+1. **当前唯一主线：加载已保存地图启动 Nav2**。先停掉 tmux 的 `mapping` 窗口（`Ctrl+C`），保留 Agent 与 bringup；用 `chuyun_navigation2/navigation2.launch.py` 加载 `~/physical-ai-lab/maps/leap_lab_v1` 对应地图并启动 Nav2，再用 `bash scripts/start_rviz2.sh -d ~/physical-ai-lab/config/leap_slam.rviz` 启动 RViz2。在 RViz2 用 `2D Goal Pose` 发目标，观察规划路径、代价地图与恢复行为；记录失败模式：定位漂移、规划失败、恢复行为触发、TF 延迟、`/cmd_vel` 冲突。交接未给出已验证的 Nav2 命令全文或 launch 参数，不回填成已实跑；执行前按实际 launch 参数、地图路径和清场情况核对。Nav2 尚未启动验证，早期 `odom` 不存在阻塞已由 bringup/EKF 与建图链路解除。
+2. **补齐地图验收**：对 `leap_lab_v1` 做覆盖率/形状/漂移、闭环质量与资源评估，重启后重载 `.yaml`/`.pgm` 验证可用性，再用于 Nav2 定位与点对点导航；不要把“已保存”写成“地图质量已验收”。
+3. **保留并补齐 M1.8 最小安全闭环证据**：`experiments/01-leap-ros2/obstacle_stop.py` 已实车基本验证：`BEST_EFFORT` 订阅 `/scan`，只看正前方 ±30°，最近有效距离小于 30 cm 时以 10 Hz 发布 `/cmd_vel`、以 `-0.10 m/s` 后退并刷新 0.5 秒窗口，障碍移开后停止；确认后退方向、停车与雷达前向对齐。运行与边界见[每日 runbook 第 10 节](<../runbooks/leap-ros2-daily.md>)。参数仍硬编码、仅前向、不看车后、无独立扫描丢失 watchdog；还缺配置化、检测到零速度延迟、实际刹停距离/后退总位移、重复性、误/漏触发、失败模式与退出补零的独立实车证据。先低速、软质障碍、车后净空并可立即断电，不要用手或身体阻挡。
+4. **补感知与启动封装证据**：原始 `/imu` 与 `/odom`/`/odom/ekf_input`/`/odometry/filtered` 的来源和长期稳定性、原始轮式里程计 vs 预置 EKF 定量对比、雷达正前扇区角度映射/安装外参、EKF 频率 30 Hz 的实测偏差；真实串口/车体条件下走查 `start_leap_stack.sh` 的三窗口启动、退出与串口释放；RViz2 性能/渲染竞争根因、参数透传/关闭专项测试与截图归档。交接报告不是原始 rosbag/日志，缺数据不要写成已归档。
+
+完整命令边界见[每日 runbook 第 9、10、11 节](<../runbooks/leap-ros2-daily.md>)、[故障排查](<../runbooks/leap-ros2-troubleshooting.md>)、[最小避障闭环记录](<../journal/2026-12-29-obstacle-stop-minimal-loop.md>)、[SLAM 建图链路记录](<../journal/2027-01-01-slam-mapping-link.md>)与 [SLAM 建图与地图保存记录](<../journal/2027-01-01-slam-map-save-and-rviz.md>)；状态见[STATUS](../../STATUS.md) 与 [ROADMAP](../../ROADMAP.md)。
 
 ## 重建验收清单
 
@@ -573,8 +618,8 @@ ros2 run nav2_map_server map_saver_cli -f ~/physical-ai-lab/maps/<地图名>
 - [ ] 在安全条件下完成零速度 → 低速点动 → 零速度，并能说明异常时如何断电
 - [x] （2026-12-26/29 已验证的恢复路径）`~/leap_ros_ws` 构建 `leap_interfaces`、`chuyun_description`，随后 `colcon build --packages-up-to chuyun_bringup`；启动 bringup 后完整 TF `odom → base_footprint → base_link → …`、`/odom` pose/twist 和约 10 Hz 的 `/scan` 均有首次实测；原始日志、上游 commit、RViz2 “管子”根因未归档
 - [x] （2026-12-29 当前机器实车基本验证）`experiments/01-leap-ros2/obstacle_stop.py` 将 `/scan` 正前方 ±30°、30 cm 内触发接到 `/cmd_vel`：以 `-0.10 m/s` 后退、障碍移开后停止；确认后退方向正确、停车与雷达前向对齐。交接未提供原始日志、时间戳或量化数据，不能据此勾选下面的完整过关项
-- [x] （2027-01-01 当前机器最小链路报告）增量构建 `chuyun_navigation2`，处理建图 launch 的 `/root/slam_ws` 硬编码后手动启动，观察到 `/slam_toolbox`、`/map`、`/map_metadata` 与 `map → odom`；交接未提供原始输出、补丁 diff、地图质量或保存/重载证据，不能据此勾选完整建图与导航验收
-- [x] （2027-01-01 本机代码/模拟验证）新增可执行 `scripts/start_rviz2.sh`；修复 `AMENT_PREFIX_PATH` 精确匹配误报后，通过语法/帮助、真实 WSL 只读预检（到 `exec` 前）及隔离模拟回归 77 项断言；只算启动封装本地验证，真实 GUI 开窗另列待验收
-- [ ] （在新环境继续验收）确认 `/scan` 正前方扇区与安装外参、`/imu` 独立数据/轴向、至少 5 分钟稳定性、原始轮式里程计与预置 EKF 对比；为最小后退/停止节点补配置化、扫描丢失处理、带时间戳的重复测试、检测到零速度的延迟、实际刹停距离/后退总位移、误/漏触发、失败模式与退出补零的独立实车证据；完成 SLAM 低速走图、地图质量评估、保存/重载、完整 Nav2 验收与一键栈实机走查；目前不能勾选为已通过
+- [x] （2027-01-01 本机 SLAM 基本建图）增量构建 `chuyun_navigation2`，处理建图 launch 硬编码后手动启动并观察最小链路；晚间调低 mapper 阈值、重建并重启后 `map → odom` 随移动变化、地图扩展，低速走一圈并回起点附近闭环，保存 `maps/leap_lab_v1.{pgm,yaml}` 与 `config/leap_slam.rviz`。这是交接报告与已保存文件的基本建图证据，尚无原始 rosbag/日志、质量量化或保存后重载，不能勾为完整 SLAM 验收通过
+- [x] （2027-01-01 本机封装与 GUI 基本检查）新增可执行 `scripts/start_rviz2.sh`；修复 `AMENT_PREFIX_PATH` 精确匹配误报后，通过语法/帮助、真实 WSL 只读预检（到 `exec` 前）与隔离模拟 77 项断言；晚间实机通过封装启动后 RobotModel 正常显示、`package://` mesh 报错消失。尚缺截图、完整参数透传/关闭专项记录与性能数据
+- [ ] （在新环境继续验收）确认 `/scan` 正前方扇区与安装外参、原始 `/imu` 的轴向/数值/协方差、至少 5 分钟稳定性、原始轮式里程计与预置 EKF 定量对比；为最小后退/停止节点补配置化、扫描丢失处理、带时间戳的重复测试、检测到零速度的延迟、实际刹停距离/后退总位移、误/漏触发、失败模式与退出补零的独立实车证据；评估并验证重启重载已保存地图、做好清场与低速/急停准备后正式启动 `navigation2.launch.py` 发目标并记录失败模式；完成 `start_leap_stack.sh` 实机三窗口走查；目前不能勾为全部通过
 
-重建完成后，日常启动、USB 映射和 Agent 启动使用 [README 的最短路径](<../../README.md#小车启动最短路径>) 或[每日 runbook](<../runbooks/leap-ros2-daily.md>)。`scripts/move.sh` 的五个基本命令已于 2026-12-26 实车验证；`scripts/check_leap_status.sh` 只读、`scripts/start_agent.sh`、`start_leap_bringup.sh` 等已有本地测试/修复记录，`start_leap_stack.sh` 在 2027-01-01 通过 58 项隔离模拟但尚未整套实机启动；`start_rviz2.sh` 已修复 AMENT 误报，并通过本机 WSL 只读预检（到 `exec` 前）和隔离模拟回归 77 项断言，但尚未通过它实际打开 GUI。若在全新环境重建，仍先架空、确认方向和停车条件，不要把这些边界写成全部实车验收。环境事实和镜像踩坑摘要见[环境与重建记录](environment.md)。
+重建完成后，日常启动、USB 映射和 Agent 启动使用 [README 的最短路径](<../../README.md#小车启动最短路径>) 或[每日 runbook](<../runbooks/leap-ros2-daily.md>)。`scripts/move.sh` 的五个基本命令已于 2026-12-26 实车验证；`scripts/check_leap_status.sh` 只读、`scripts/start_agent.sh`、`start_leap_bringup.sh` 等已有本地测试/修复记录；`start_leap_stack.sh` 通过 58 项隔离模拟但尚未整套实机启动；`start_rviz2.sh` 已修复 AMENT 误报，通过 WSL 只读预检与 77 项隔离回归，并已实机正常显示 RobotModel。若在全新环境重建，仍先架空、确认方向和停车条件，不要把这些边界写成全部实车验收。环境事实、镜像踩坑与当前资产摘要见[环境与重建记录](environment.md)。
