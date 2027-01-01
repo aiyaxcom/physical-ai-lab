@@ -29,7 +29,7 @@
 | 最小避障闭环 | `experiments/01-leap-ros2/obstacle_stop.py`（commit `eb62f9e`）：`BEST_EFFORT` 订阅 `/scan`，正前方 ±30°、30 cm 内以 `-0.10 m/s` 后退并刷新 0.5 秒窗口，障碍移开后发零。实车基本验证后退方向、停止与雷达前向对齐；硬编码、仅前向/无后向保护、无独立扫描 watchdog，量化/重复与完整 M1.8 验收未完成 |
 | SLAM 建图 | 2027-01-01 构建 `chuyun_navigation2`，处理建图 launch 的 `/root/slam_ws/install/slam_toolbox` 硬编码后，手动启动观察到 `/slam_toolbox`、`/map`、`/map_metadata` 及 SLAM 相关话题、`map → odom`；仅确认最小链路。地图尺寸/质量/覆盖/闭环、RViz2 实际画面、保存/重载与长期资源未验收 |
 | 一键 SLAM 启动栈 | `scripts/start_leap_stack.sh`（WSL tmux，默认三个窗口 `agent`、`bringup`、`mapping`，可用 `--dev`/`--baud`/`--session`/`--replace`/`--print`）；本机 `tmux 3.4`。通过隔离模拟 58 项，尚未整套实机启动；不等健康就绪、不发零速度，`--replace` 仅管理同名会话 |
-| RViz2 快捷启动 | `scripts/start_rviz2.sh`：每次重新 source ROS 2 Jazzy 与 `~/leap_ros_ws/install/setup.bash`，校验环境、`rviz2` 包与 `chuyun_description` 来源后前台 `exec rviz2`；支持 `--ws`、`LEAP_ROS_WS`、`--help`、`--` 与参数透传。本机 WSL 只读包解析和隔离模拟 68 项通过，尚未通过它实际开真实 GUI；只启动显示层，不启动/清理其他节点、不发速度 |
+| RViz2 快捷启动 | `scripts/start_rviz2.sh`：每次重新 source ROS 2 Jazzy 与 `~/leap_ros_ws/install/setup.bash`，校验 `ROS_DISTRO=jazzy`、`rviz2` 可执行、`ros2 pkg prefix rviz2` 与 `chuyun_description` 包来源后前台 `exec rviz2`；`AMENT_PREFIX_PATH` 仅打印诊断（2027-01-01 修复将其与裸 `install` 精确匹配的误报）；支持 `--ws`、`LEAP_ROS_WS`、`--help`、`--` 与参数透传。已通过真实 WSL 只读预检（到 `exec` 前）及隔离模拟 77 项回归断言，尚未通过它实际打开真实 GUI；只启动显示层，不启动/清理其他节点、不发速度 |
 | IMU 与传感标定 | URDF 有 `imu_link` 等 frame，预置 EKF 配置以 IMU 为输入；未归档独立 `/imu` 数据/频率、型号接口、安装轴向与外参或 5 分钟稳定性 |
 
 ## Windows / WSL2
@@ -163,7 +163,7 @@ wsl --install --from-file "<镜像目录>\ubuntu-24.04.wsl" --location "<安装�
 - [x] 恢复 `~/leap_ros_ws`：2026-12-26 两包构建、模型/静态树；2026-12-29 `colcon build --packages-up-to chuyun_bringup`、启动 bringup、`/odom` 与 `/scan` 首次数据、完整 TF 约 29 Hz 的 `odom → base_footprint` 已实机确认（原始日志/commit 归档除外）
 - [x] 2026-12-29 最小避障基本响应：`obstacle_stop.py` 已实车确认前方 ±30°、30 cm 内触发 `-0.10 m/s` 后退、障碍移开后停止、雷达前向对齐
 - [x] 2027-01-01 SLAM 最小链路：构建 `chuyun_navigation2`、处理建图 launch 硬编码后，观察到 `/slam_toolbox`、`/map`、`/map_metadata` 与 `map → odom`（仅链路证据；未归档原始输出、补丁来源或地图质量）
-- [x] 2027-01-01 本机新增 RViz2 启动封装 `scripts/start_rviz2.sh`：语法/可执行/帮助、真实 WSL 只读包来源检查和隔离模拟 68 项通过（仅本地/模拟，不等于真实 GUI 验收）
+- [x] 2027-01-01 本机新增 RViz2 启动封装 `scripts/start_rviz2.sh`：修复 `AMENT_PREFIX_PATH` 精确匹配误报后，通过语法/可执行/帮助、真实 WSL 只读预检（到 `exec` 前）与隔离模拟 77 项回归断言（含包级 AMENT 条目；仅本地/模拟，不等于真实 GUI 验收）
 - [ ] 继续验收：核对传感器接口/安装外参，补 `/imu` 与持续稳定性、原始与预置 EKF 对比；为最小后退/停止节点补配置化、带时间戳的重复测试、延迟/实际刹停距离/误漏触发/失败模式；完成地图低速走图、质量评估、保存/重载与低速 Nav2，并实车走查 `start_leap_stack.sh` 与 `start_rviz2.sh` 的真实开窗、参数透传、显示/关闭；尚不能标为全部通过
 
 ## 迁移到独立 Ubuntu 主机
@@ -190,5 +190,5 @@ wsl --install --from-file "<镜像目录>\ubuntu-24.04.wsl" --location "<安装�
 - LeRobot / GPU 环境（尚未进入路径二）。
 - 完整的环境版本清单 / 锁文件。
 - `move.sh` 的实际时长、位移、响应、重复性与异常停车记录；其余三个机器人侧日常脚本（USB 映射、Agent 启动、状态检查）的实车走查结论，以及 `/battery_state` 的实车电量/电压数据。
-- `~/leap_ros_ws` 上游 commit、原始构建日志/警告脱敏摘要、实际 `view_frames` 图与 TF 各边统计；RViz2 “管子”复现条件/性能/根因，LaserScan 显示、前向角度映射误差和完整外参标定，预置 EKF 参数/输入输出 topic 与融合对比。SLAM 仅有最小链路报告：当前硬编码补丁的源码位置/完整 diff、`/map` 质量/频率/资源、走图、地图文件生成/路径、RViz2 实际画面、保存后重载均未归档或未完成；Nav2 正式实跑记录未归档。`start_leap_stack.sh` 的实际三窗口启动/退出/串口释放也尚未实机走查。`start_rviz2.sh` 尚无真实 WSL 图形会话开窗、RViz2 参数透传、`package://` 资源显示与关闭的验收记录；其本地模拟 68 项不等同于实机 GUI 验证。
+- `~/leap_ros_ws` 上游 commit、原始构建日志/警告脱敏摘要、实际 `view_frames` 图与 TF 各边统计；RViz2 “管子”复现条件/性能/根因，LaserScan 显示、前向角度映射误差和完整外参标定，预置 EKF 参数/输入输出 topic 与融合对比。SLAM 仅有最小链路报告：当前硬编码补丁的源码位置/完整 diff、`/map` 质量/频率/资源、走图、地图文件生成/路径、RViz2 实际画面、保存后重载均未归档或未完成；Nav2 正式实跑记录未归档。`start_leap_stack.sh` 的实际三窗口启动/退出/串口释放也尚未实机走查。`start_rviz2.sh` 尚无真实 WSL 图形会话开窗、RViz2 参数透传、`package://` 资源显示与关闭的验收记录；其真实 WSL 只读预检（未执行 `exec`）与隔离模拟 77 项回归断言不等同于实机 GUI 验证。
 - `obstacle_stop.py` 的原始带时间戳日志、完整测试条件（障碍材质、速度档、是否架空/断电措施）、重复次数/成功率、检测→零速度时延、实际刹停/后退总位移、误漏触发、扫描丢失/无效与退出补零的故障演练均未归档；只有三条样例日志和基本方向/停止/前向对齐的交接结论。

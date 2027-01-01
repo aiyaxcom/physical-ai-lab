@@ -324,14 +324,16 @@ bash scripts/start_rviz2.sh
 bash scripts/start_rviz2.sh --ws /path/to/other_leap_ros_ws   # 仅当工作空间不在默认位置
 ```
 
-脚本每次重新加载 `/opt/ros/jazzy/setup.bash` 与 `~/leap_ros_ws/install/setup.bash`，确认 `ROS_DISTRO` 为 `jazzy`、`AMENT_PREFIX_PATH` 同时包含 `/opt/ros/jazzy` 与工作空间的 `install`、`rviz2` 可找到并可被 `ros2 pkg prefix` 解析、`chuyun_description` 也来自该工作空间的 `install`，然后把后续参数透传给前台 `rviz2`。默认工作空间可用 `LEAP_ROS_WS` 或 `--ws <目录>`（优先）覆盖。它只启动显示层，**不启动 Agent、bringup 或 SLAM，不清理旧节点、不发速度**；仍需先有对应节点才能看到 RobotModel/TF 或地图。
+脚本每次重新加载 `/opt/ros/jazzy/setup.bash` 与 `~/leap_ros_ws/install/setup.bash`，确认 `ROS_DISTRO` 为 `jazzy`、`ros2`/`rviz2` 可找到、`ros2 pkg prefix rviz2` 成功、`ros2 pkg prefix chuyun_description` 解析出的前缀位于所选工作空间的 `install` 下，然后把后续参数透传给前台 `exec rviz2`。`AMENT_PREFIX_PATH` 只打印作诊断，不再要求包含裸的 `install` 根目录。默认工作空间可用 `LEAP_ROS_WS` 或 `--ws <目录>`（优先）覆盖。它只启动显示层，**不启动 Agent、bringup 或 SLAM，不清理旧节点、不发速度**；仍需先有对应节点才能看到 RobotModel/TF 或地图。
 
-- **提示缺少 ROS/工作空间 setup 或 `AMENT_PREFIX_PATH` 不完整**：确认 `~/leap_ros_ws/install/setup.bash` 存在，且工作空间至少已构建 `chuyun_description`；用 `--ws` 指定实际路径。不要靠到另一个终端拼凑环境；让脚本在新子 shell 中重新加载。
+**2027-01-01 修复的环境检查误报**：初版要求 `AMENT_PREFIX_PATH` 的某个冒号条目恰好等于工作空间 `install` 根目录，但真实环境列出的是 `.../install/chuyun_bringup`、`.../install/chuyun_description` 等包级前缀（另有 `/opt/ros/jazzy`），于是完整环境被误判为“环境不完整”并在启动前退出。现已删除该精确匹配和报错分支；不要用裸 `install` 子串判断已加载工作空间，应以 `ros2 pkg prefix` 的实际解析及描述包路径归属为准。
+
+- **提示缺少 ROS/工作空间 setup 或加载失败**：确认 `~/leap_ros_ws/install/setup.bash` 存在，且工作空间至少已构建 `chuyun_description`；用 `--ws` 指定实际路径。不要靠到另一个终端拼凑环境；让脚本在新子 shell 中重新加载。
 - **找不到 `ros2` / `rviz2` 或无法解析 rviz2 包**：检查 ROS 2 Jazzy 桌面组件是否完整；本机生产脚本的只读检查已能从真实 WSL 环境解析到两者，若提示缺失说明当前主机/安装不完整，先按[新电脑重建手册](../setup/rebuild-wsl2-ros2-jazzy.md)核对安装。
 - **找不到 `chuyun_description` 或它解析到别的工作空间**：确认已在该工作空间成功编译该包，且 `--ws` 指向正确目录；脚本会拒绝来自其他 overlay 的描述包，避免显示错误的 mesh/配置。脚本自己的帮助是 `bash scripts/start_rviz2.sh --help`；要传 RViz2 自己的 `--help`，用 `bash scripts/start_rviz2.sh -- --help`。
 - **脚本环境检查全部通过但 `package://` 仍失败**：问题可能在该包内缺少 mesh/resource、错误的 URDF 路径或显示项配置。用 `ros2 pkg prefix <包名>` 核对被引用包实际位置，检查报错中的完整 URI；不要把它继续归因于“没 source”。WSL2 GPU/显示服务或特定 TF 显示异常则按第 14、17 条处理。
 
-**验证边界**：`start_rviz2.sh` 已通过 WSL 语法、可执行/帮助、只读包解析检查和隔离模拟的 68 项测试；**尚未用该封装实际打开 RViz2 图形窗口**，不能把模拟测试写成真实 GUI/地图验收。测试覆盖两层加载、工作空间覆盖、参数与退出码透传、缺失环境/包和错误 overlay 诊断。完整用法见[每日 runbook 第 9.4、11.4 节](leap-ros2-daily.md)。
+**验证边界**：`start_rviz2.sh` 已通过 WSL 语法、可执行/帮助；修复上述误报后，以仅替换最后 `exec` 行的副本在真实 WSL 环境预检到启动边界，并让隔离模拟回归覆盖真实包级 `AMENT_PREFIX_PATH` 形态，77 项断言通过；**尚未用该封装实际打开 RViz2 图形窗口**，不能把只读预检或模拟测试写成真实 GUI/地图验收。测试覆盖两层加载、工作空间覆盖、参数与退出码透传、缺失环境/包和错误 overlay 诊断。完整用法见[每日 runbook 第 9.4、11.4 节](leap-ros2-daily.md)。
 
 ## 不能停车的排查顺序
 

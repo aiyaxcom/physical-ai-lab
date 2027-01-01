@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-SCRIPT_NAME="$(basename "$0")"
 ROS_SETUP="/opt/ros/jazzy/setup.bash"
-ROS_PREFIX="/opt/ros/jazzy"
 WS="${LEAP_ROS_WS:-$HOME/leap_ros_ws}"
 RVIZ_ARGS=()
 
@@ -11,8 +9,8 @@ usage() {
   cat <<'EOF'
 用法: start_rviz2.sh [封装选项] [rviz2 参数...]
 
-每次运行都先加载 ROS 2 Jazzy 与 leap_ros_ws，确认两者都在 AMENT_PREFIX_PATH
-中、rviz2 可找到且 chuyun_description 来自指定工作空间后，在前台启动 RViz2。
+每次运行都先加载 ROS 2 Jazzy 与 leap_ros_ws，确认发行版为 jazzy、rviz2 可找到
+且 chuyun_description 来自指定工作空间后，在前台启动 RViz2。
 其余参数原样传给 rviz2，例如：
 
   bash scripts/start_rviz2.sh -d ~/my.rviz
@@ -30,21 +28,8 @@ usage() {
   脚本只负责加载环境、检查包解析并启动 RViz2，不启动 bringup、SLAM 或
   Agent，也不改变小车状态。RViz2 的 Fixed Frame、Map QoS 与显示项仍需按
   每日 runbook 设置；WSL2 软件渲染较耗资源，验证完关闭窗口或按 Ctrl+C。
+  AMENT_PREFIX_PATH 仅打印作诊断，以 ros2 pkg prefix 的实际解析结果为准。
 EOF
-}
-
-ament_has_prefix() {
-  local expected="$1"
-  local entry
-  local -a entries=()
-  IFS=':' read -r -a entries <<< "${AMENT_PREFIX_PATH:-}"
-  for entry in "${entries[@]}"; do
-    [[ -n "$entry" ]] || continue
-    if [[ "$(realpath -m -- "$entry")" == "$expected" ]]; then
-      return 0
-    fi
-  done
-  return 1
 }
 
 while (($# > 0)); do
@@ -113,12 +98,6 @@ set -u
 
 if [[ "${ROS_DISTRO:-}" != "jazzy" ]]; then
   echo "[错误] source 后 ROS_DISTRO 不是 jazzy（当前: ${ROS_DISTRO:-<未设置>}）。请检查终端中是否混入了其他 ROS 发行版的环境。" >&2
-  exit 1
-fi
-
-if ! ament_has_prefix "$(realpath -m -- "$ROS_PREFIX")" || ! ament_has_prefix "$WS_INSTALL_REAL"; then
-  echo "[错误] source 后 AMENT_PREFIX_PATH 未同时包含 $ROS_PREFIX 与 $WS_INSTALL_REAL，环境不完整。" >&2
-  echo "当前 AMENT_PREFIX_PATH=${AMENT_PREFIX_PATH:-<未设置>}" >&2
   exit 1
 fi
 

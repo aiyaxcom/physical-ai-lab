@@ -200,9 +200,9 @@ bash scripts/start_rviz2.sh -d ~/my.rviz
 bash scripts/start_rviz2.sh -f map
 ```
 
-脚本每次都重新加载 `/opt/ros/jazzy/setup.bash` 与 `~/leap_ros_ws/install/setup.bash`，再检查 `ROS_DISTRO` 为 `jazzy`、`AMENT_PREFIX_PATH` 同时包含 ROS 与所选工作空间的 `install`、`rviz2` 与 `chuyun_description` 都能解析且描述包来自该工作空间，最后才在前台 `exec rviz2`。这样不依赖之前终端里残留的环境，可避免因漏加载工作空间导致的 `package://` 解析失败。默认工作空间可用 `--ws <目录>`（优先）或 `LEAP_ROS_WS` 覆盖；`bash scripts/start_rviz2.sh --help` 看封装帮助，若要传 RViz2 自己的 `--help` 或其他冲突参数，用 `--` 停止封装选项解析，例如 `bash scripts/start_rviz2.sh -- --help`。
+脚本每次都重新加载 `/opt/ros/jazzy/setup.bash` 与 `~/leap_ros_ws/install/setup.bash`，再确认 `ROS_DISTRO` 为 `jazzy`、`ros2`/`rviz2` 可找到、`ros2 pkg prefix rviz2` 成功、`ros2 pkg prefix chuyun_description` 解析出的前缀位于所选工作空间的 `install` 下，最后才在前台 `exec rviz2`。`AMENT_PREFIX_PATH` 只打印作诊断，不再要求包含裸的 `install` 根目录（colcon 通常列出 `install/<包名>` 等包级前缀）。这样不依赖之前终端里残留的环境，可避免因漏加载工作空间导致的 `package://` 解析失败。默认工作空间可用 `--ws <目录>`（优先）或 `LEAP_ROS_WS` 覆盖；`bash scripts/start_rviz2.sh --help` 看封装帮助，若要传 RViz2 自己的 `--help` 或其他冲突参数，用 `--` 停止封装选项解析，例如 `bash scripts/start_rviz2.sh -- --help`。
 
-脚本只负责加载、校验环境并启动可视化：**不启动 micro-ROS Agent、bringup 或 SLAM，不发速度命令，也不会清理其他节点**；Fixed Frame、QoS 和显示项仍按[每日 runbook 第 9.4、11.4 节](docs/runbooks/leap-ros2-daily.md)设置，验证完及时关闭以减轻 WSL2 软件渲染负载。该脚本已通过 `bash -n`、可执行检查、帮助与本机 WSL 只读环境/包解析检查，并用隔离模拟的 ROS 与 RViz2 通过 68 项测试（覆盖两层 source、默认与覆盖工作空间、含空格路径、参数与退出码透传、环境/包缺失或错误 overlay）；**尚未通过该封装真实打开 RViz2 窗口，实际 GUI 显示/加载与地图画面仍待实车走查**，验证细节见 [STATUS.md](STATUS.md)。
+脚本只负责加载、校验环境并启动可视化：**不启动 micro-ROS Agent、bringup 或 SLAM，不发速度命令，也不会清理其他节点**；Fixed Frame、QoS 和显示项仍按[每日 runbook 第 9.4、11.4 节](docs/runbooks/leap-ros2-daily.md)设置，验证完及时关闭以减轻 WSL2 软件渲染负载。该脚本已通过 `bash -n`、可执行检查、帮助；初版 AMENT 精确匹配误报已修复，修复后用仅替换最后 `exec` 行的副本在真实 WSL 环境预检到启动边界，隔离模拟 ROS/RViz2（含包级 `AMENT_PREFIX_PATH`）的 77 项回归断言通过（覆盖两层 source、默认与覆盖工作空间、含空格路径、参数与退出码透传、环境/包缺失或错误 overlay）。**尚未通过该封装真实打开 RViz2 窗口，实际 GUI 显示/加载与地图画面仍待实车走查**，详见 [STATUS.md](STATUS.md) 与[故障排查第 21 条](docs/runbooks/leap-ros2-troubleshooting.md)。
 
 ## 项目地图
 
