@@ -2,7 +2,7 @@
 
 > 原则：**先分层，再下结论。** ESP32 负责实时反射，上位机负责 ROS 2 决策。不要因为上层 Topic 没数据就重装整套环境。
 >
-> 最近更新：2027-01-01（SLAM 最小建图链路已打通；新增建图 launch 硬编码路径错误、`/map`/RViz QoS 与 `start_leap_stack.sh` 的 tmux 启动排查。此前 2026-12-29 已记录预置 EKF 补齐 TF、RViz2 TF“管子”观察和最小避障闭环的基本响应；完整导航与地图验收边界不变）。
+> 最近更新：2027-01-01（SLAM 最小建图链路已打通；新增建图 launch 硬编码路径错误、`/map`/RViz QoS 与 `start_leap_stack.sh` 的 tmux 启动排查，并补充 `start_rviz2.sh` 的环境/`package://` 解析排障。此前 2026-12-29 已记录预置 EKF 补齐 TF、RViz2 TF“管子”观察和最小避障闭环的基本响应；完整导航与地图验收边界不变）。
 >
 > 相关文档：[每日 runbook](leap-ros2-daily.md) · [环境记录](<../setup/environment.md>) · [新电脑重建手册](<../setup/rebuild-wsl2-ros2-jazzy.md>) · [项目状态](<../../STATUS.md>)
 
@@ -207,7 +207,7 @@ ros2 run micro_ros_agent micro_ros_agent --help
 
 ### 14. RViz2 发热或资源占用过高
 
-**处理**：把 Frame Rate 调到 10–15，关闭不必要的显示项；如果仍明显卡顿，再检查 WSL 资源限制和 GPU 配置，不要先归咎于小车。验证完即可关闭 RViz2，需要时再开，避免 WSL2 软件渲染长期占用资源。若模型在同时开启 TF 时形状异常，见下方第 17 条。
+**处理**：把 Frame Rate 调到 10–15，关闭不必要的显示项；如果仍明显卡顿，再检查 WSL 资源限制和 GPU 配置，不要先归咎于小车。验证完即可关闭 RViz2，需要时再开，避免 WSL2 软件渲染长期占用资源；下次可从仓库根目录用 `bash scripts/start_rviz2.sh` 在重新加载的环境中启动。若模型在同时开启 TF 时形状异常，见下方第 17 条。
 
 ### 15. `chuyun_description` 编译失败或找不到 `leap_interfaces`
 
@@ -268,7 +268,7 @@ Invalid frame ID "odom" ... frame does not exist
 
 **当前判断**：尚未定位根因。交接推测是 RViz2 同时渲染 RobotModel 与 TF 的刷新/资源竞争，加上 WSL2 软件渲染负载较高；这只是线索，不是已证实结论。不要先重装 URDF、反复重启 bringup 或重写 EKF/TF 节点。
 
-**处理**：TF 只在需要时勾选，Frame Rate 调到 10–15，关闭不必要显示；验证完关闭 RViz2，需要时再开。若随后 RobotModel 状态报错或 `view_frames` 缺少动态链，则回到第 16 条分层检查最新节点/Topic/TF，不把旧一次显示异常当当前根因。如需归档，记录 RViz2 版本、GPU/软件渲染设置、显示项组合及视频/日志；本次无这些原始材料。
+**处理**：TF 只在需要时勾选，Frame Rate 调到 10–15，关闭不必要显示；验证完关闭 RViz2，需要时再开。下次用 `bash scripts/start_rviz2.sh` 确保加载了完整工作空间环境；若随后 RobotModel 状态报错或 `view_frames` 缺少动态链，则回到第 16 条分层检查最新节点/Topic/TF，不把旧一次显示异常当当前根因。如需归档，记录 RViz2 版本、GPU/软件渲染设置、显示项组合及视频/日志；本次无这些原始材料。
 
 ### 18. `obstacle_stop.py` 不触发、方向异常或停不下来
 
@@ -312,6 +312,26 @@ RuntimeError: Source SLAM Toolbox required; source /root/slam_ws/install/local_s
 6. **收尾后要确认进程与小车**：先安全停车、结束速度源和停止 Agent，再考虑 `tmux kill-session -t <会话名>`；结束时检查是否还有残留进程、串口是否释放。`Ctrl+C`/kill-session/关闭 WSL 都不能保证实际停车，异常或不确定时先物理断电。
 
 脚本功能、验证范围与手动命令见[每日 runbook 第 11 节](leap-ros2-daily.md)；原始建图结果见 [SLAM 建图链路记录](../journal/2027-01-01-slam-mapping-link.md)。
+
+### 21. RViz2 报 `package://` 资源失败，或找不到 `rviz2` / `chuyun_description`
+
+**典型现象**：手动打开的 RViz2 中 RobotModel 或其他显示项报 `package://...` 无法加载、`Package [...] does not exist`，通常伴随当前终端没有完整 source 工作空间、`AMENT_PREFIX_PATH` 或 `PYTHONPATH` 缺层，或 `chuyun_description` 被另一个 overlay 遮蔽。
+
+**优先处理**：关闭旧的 RViz2，在仓库根目录的 WSL 终端运行：
+
+```bash
+bash scripts/start_rviz2.sh
+bash scripts/start_rviz2.sh --ws /path/to/other_leap_ros_ws   # 仅当工作空间不在默认位置
+```
+
+脚本每次重新加载 `/opt/ros/jazzy/setup.bash` 与 `~/leap_ros_ws/install/setup.bash`，确认 `ROS_DISTRO` 为 `jazzy`、`AMENT_PREFIX_PATH` 同时包含 `/opt/ros/jazzy` 与工作空间的 `install`、`rviz2` 可找到并可被 `ros2 pkg prefix` 解析、`chuyun_description` 也来自该工作空间的 `install`，然后把后续参数透传给前台 `rviz2`。默认工作空间可用 `LEAP_ROS_WS` 或 `--ws <目录>`（优先）覆盖。它只启动显示层，**不启动 Agent、bringup 或 SLAM，不清理旧节点、不发速度**；仍需先有对应节点才能看到 RobotModel/TF 或地图。
+
+- **提示缺少 ROS/工作空间 setup 或 `AMENT_PREFIX_PATH` 不完整**：确认 `~/leap_ros_ws/install/setup.bash` 存在，且工作空间至少已构建 `chuyun_description`；用 `--ws` 指定实际路径。不要靠到另一个终端拼凑环境；让脚本在新子 shell 中重新加载。
+- **找不到 `ros2` / `rviz2` 或无法解析 rviz2 包**：检查 ROS 2 Jazzy 桌面组件是否完整；本机生产脚本的只读检查已能从真实 WSL 环境解析到两者，若提示缺失说明当前主机/安装不完整，先按[新电脑重建手册](../setup/rebuild-wsl2-ros2-jazzy.md)核对安装。
+- **找不到 `chuyun_description` 或它解析到别的工作空间**：确认已在该工作空间成功编译该包，且 `--ws` 指向正确目录；脚本会拒绝来自其他 overlay 的描述包，避免显示错误的 mesh/配置。脚本自己的帮助是 `bash scripts/start_rviz2.sh --help`；要传 RViz2 自己的 `--help`，用 `bash scripts/start_rviz2.sh -- --help`。
+- **脚本环境检查全部通过但 `package://` 仍失败**：问题可能在该包内缺少 mesh/resource、错误的 URDF 路径或显示项配置。用 `ros2 pkg prefix <包名>` 核对被引用包实际位置，检查报错中的完整 URI；不要把它继续归因于“没 source”。WSL2 GPU/显示服务或特定 TF 显示异常则按第 14、17 条处理。
+
+**验证边界**：`start_rviz2.sh` 已通过 WSL 语法、可执行/帮助、只读包解析检查和隔离模拟的 68 项测试；**尚未用该封装实际打开 RViz2 图形窗口**，不能把模拟测试写成真实 GUI/地图验收。测试覆盖两层加载、工作空间覆盖、参数与退出码透传、缺失环境/包和错误 overlay 诊断。完整用法见[每日 runbook 第 9.4、11.4 节](leap-ros2-daily.md)。
 
 ## 不能停车的排查顺序
 

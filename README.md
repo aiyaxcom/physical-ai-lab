@@ -37,7 +37,7 @@
 
 ### 日常基础运动流程（5 个脚本）
 
-> `start_ubuntu.bat` 已在本机 WSL 实测；`move.sh` 已在实车验证五个命令的动作方向和停车。`attach_leap_usb.bat`、`start_agent.sh`、`check_leap_status.sh` 仍为本地/模拟验证，尚未完成整套实车冷启动走查；`move.sh` 的精确位移、时延和长时间稳定性也尚无定量记录。首次在新环境使用仍按每日 runbook 走查。需要启动机器人 bringup（TF、`/odom` 与 `/scan`）时，用下方[快捷脚本](#机器人-bringup完整-tf-与感知2026-12-29-更新)；它已完成本地校验和模拟调用，尚未用该封装实车启动。需要建图时，手动 `ros2 launch` 已打通链路，也可用[SLAM 一键栈脚本](#slam-建图链路2027-01-01-已打通尚未保存重载地图)；后者仅通过本地模拟验证，未作为实车走查的启动方式。
+> `start_ubuntu.bat` 已在本机 WSL 实测；`move.sh` 已在实车验证五个命令的动作方向和停车。`attach_leap_usb.bat`、`start_agent.sh`、`check_leap_status.sh` 仍为本地/模拟验证，尚未完成整套实车冷启动走查；`move.sh` 的精确位移、时延和长时间稳定性也尚无定量记录。首次在新环境使用仍按每日 runbook 走查。需要启动机器人 bringup（TF、`/odom` 与 `/scan`）时，用下方[快捷脚本](#机器人-bringup完整-tf-与感知2026-12-29-更新)；它已完成本地校验和模拟调用，尚未用该封装实车启动。需要建图时，手动 `ros2 launch` 已打通链路，也可用[SLAM 一键栈脚本](#slam-建图链路2027-01-01-已打通尚未保存重载地图)；后者仅通过本地模拟验证，未作为实车走查的启动方式。需要看 RViz2 模型或地图时，用下方[RViz2 快捷启动脚本](#rviz2-快捷启动本地验证)，避免在未加载工作空间的终端中遇到 `package://` 解析失败。
 
 1. **Windows：启动 Ubuntu（WSL）**
 
@@ -188,6 +188,22 @@ tmux kill-session -t leap  # 结束本次 tmux 会话
 
 **看图和下一步**：RViz2 的 Fixed Frame 用 `map`，Map 的 QoS 用 `Transient Local`，LaserScan 用 `Best Effort`。在清场、低速、软障碍、可立即物理断电的前提下遥控走一圈，观察地图覆盖与闭环；随后将地图保存到 `~/physical-ai-lab/maps/` 并重新加载验证，再进入 Nav2。保存、重载与实际走图结果尚未归档；WSL2 下 RViz2 验证完可关闭，减轻渲染发热。
 
+### RViz2 快捷启动（本地验证）
+
+需要查看 RobotModel/TF 或 SLAM 地图时，**先确保已启动 bringup，需要建图时也启动 SLAM mapping**，再在仓库根目录的 WSL 终端运行：
+
+```bash
+bash scripts/start_rviz2.sh
+
+# 其余参数原样传给 rviz2；例如使用自己的配置或先把 Fixed Frame 设为 map
+bash scripts/start_rviz2.sh -d ~/my.rviz
+bash scripts/start_rviz2.sh -f map
+```
+
+脚本每次都重新加载 `/opt/ros/jazzy/setup.bash` 与 `~/leap_ros_ws/install/setup.bash`，再检查 `ROS_DISTRO` 为 `jazzy`、`AMENT_PREFIX_PATH` 同时包含 ROS 与所选工作空间的 `install`、`rviz2` 与 `chuyun_description` 都能解析且描述包来自该工作空间，最后才在前台 `exec rviz2`。这样不依赖之前终端里残留的环境，可避免因漏加载工作空间导致的 `package://` 解析失败。默认工作空间可用 `--ws <目录>`（优先）或 `LEAP_ROS_WS` 覆盖；`bash scripts/start_rviz2.sh --help` 看封装帮助，若要传 RViz2 自己的 `--help` 或其他冲突参数，用 `--` 停止封装选项解析，例如 `bash scripts/start_rviz2.sh -- --help`。
+
+脚本只负责加载、校验环境并启动可视化：**不启动 micro-ROS Agent、bringup 或 SLAM，不发速度命令，也不会清理其他节点**；Fixed Frame、QoS 和显示项仍按[每日 runbook 第 9.4、11.4 节](docs/runbooks/leap-ros2-daily.md)设置，验证完及时关闭以减轻 WSL2 软件渲染负载。该脚本已通过 `bash -n`、可执行检查、帮助与本机 WSL 只读环境/包解析检查，并用隔离模拟的 ROS 与 RViz2 通过 68 项测试（覆盖两层 source、默认与覆盖工作空间、含空格路径、参数与退出码透传、环境/包缺失或错误 overlay）；**尚未通过该封装真实打开 RViz2 窗口，实际 GUI 显示/加载与地图画面仍待实车走查**，验证细节见 [STATUS.md](STATUS.md)。
+
 ## 项目地图
 
 ```text
@@ -201,6 +217,7 @@ physical-ai-lab/
 │   ├── start_agent.sh                # WSL：检查串口并启动 micro-ROS Agent
 │   ├── start_leap_bringup.sh         # WSL：加载 ROS 2 与 leap_ros_ws，前台启动 chuyun_bringup
 │   ├── start_leap_stack.sh           # WSL：tmux 启动 Agent、bringup、SLAM mapping（本地模拟验证）
+│   ├── start_rviz2.sh                # WSL：重新加载并校验 ROS 2/leap_ros_ws 环境，前台启动 RViz2（本地模拟验证）
 │   ├── check_leap_status.sh          # WSL：只读查看串口、Agent、话题与电池
 │   └── move.sh                       # WSL：限时发布 /cmd_vel 快捷点动并尝试补零
 ├── experiments/

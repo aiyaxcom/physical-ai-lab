@@ -2,7 +2,7 @@
 
 > 适用环境：Windows + WSL2 `Ubuntu-24.04` + ROS 2 Jazzy + `~/microros_ws` + usbipd-win；第 9 节的机器人描述使用 `~/leap_ros_ws`。
 >
-> 文档状态（2027-01-01）：手动控制、`start_ubuntu.bat` 和 `move.sh` 的实车基本动作已验证；`attach_leap_usb.bat`、`start_agent.sh`、`check_leap_status.sh` 仍为本地/模拟验证，整套实车冷启动走查未完成。`chuyun_bringup` 已实机启动，预置 EKF 发布完整 TF，`/odom` 与 `/scan` 已确认有数据；实验节点 `obstacle_stop.py` 的最小响应已实车基本验证，但参数硬编码、量化与失败模式验证未完成，M1.8 尚未全部验收。2027-01-01 编译 `chuyun_navigation2` 并处理建图 launch 硬编码后，手动启动的 `slam_toolbox` 已发布 `/map` 与 `map → odom`，SLAM 最小链路打通；尚未验收地图质量、覆盖/闭环、遥控走图、地图保存与重启加载，也未正式验收完整 Nav2。IMU 独立验证与安装外参仍未完成。详见第 9、10、11 节。`start_leap_bringup.sh` 只有本地校验与模拟调用，尚未用该封装做实车启动走查；新增 `start_leap_stack.sh` 通过本地隔离模拟，尚未整套实机走查，详见第 11.6 节。
+> 文档状态（2027-01-01）：手动控制、`start_ubuntu.bat` 和 `move.sh` 的实车基本动作已验证；`attach_leap_usb.bat`、`start_agent.sh`、`check_leap_status.sh` 仍为本地/模拟验证，整套实车冷启动走查未完成。`chuyun_bringup` 已实机启动，预置 EKF 发布完整 TF，`/odom` 与 `/scan` 已确认有数据；实验节点 `obstacle_stop.py` 的最小响应已实车基本验证，但参数硬编码、量化与失败模式验证未完成，M1.8 尚未全部验收。2027-01-01 编译 `chuyun_navigation2` 并处理建图 launch 硬编码后，手动启动的 `slam_toolbox` 已发布 `/map` 与 `map → odom`，SLAM 最小链路打通；尚未验收地图质量、覆盖/闭环、遥控走图、地图保存与重启加载，也未正式验收完整 Nav2。IMU 独立验证与安装外参仍未完成。详见第 9、10、11 节。`start_leap_bringup.sh` 只有本地校验与模拟调用，尚未用该封装做实车启动走查；`start_leap_stack.sh` 通过本地隔离模拟，尚未整套实机走查，详见第 11.6 节。新增 `start_rviz2.sh` 每次重新加载 ROS 2 Jazzy 与 `~/leap_ros_ws` 再启动 RViz2，已通过真实 WSL 只读环境检查与隔离模拟，尚未通过它实际打开窗口，详见第 9.4 节。
 >
 > 相关文档：[项目状态](<../../STATUS.md>) · [故障排查](leap-ros2-troubleshooting.md) · [实验记录模板](<../templates/session-log.md>)
 
@@ -25,13 +25,13 @@
 
 ## 日常推荐：用脚本连接、检查和快捷点动
 
-> 验证范围：`start_ubuntu.bat` 已在本机通过 `cmd.exe` 实测启动 `Ubuntu-24.04`、进入仓库根目录、透传退出码，并验证帮助、名称校验和无效发行版提示；`attach_leap_usb.bat` 通过模拟 `usbipd` 场景验证；Agent 脚本通过语法、帮助和无设备检查；状态脚本通过模拟 `BatteryState` 与 `/odom` 数据验证；`move.sh` 通过 `bash -n`、参数校验和模拟 `ros2` 发布测试，覆盖默认值与环境变量、安全上限、发布异常以及 SIGINT/SIGTERM 补零。**2026-12-26 实车验证 `move.sh` 的 `forward`、`backward`、`left`、`right`、`stop`，动作方向和停车均符合预期**；实际时长、位移、时延和长时间稳定性尚无定量记录，故障注入测试不等同于实车验证。`start_leap_bringup.sh` 已通过 `bash -n`、帮助与参数校验、安装脚本缺失/覆盖层加载失败/找不到 `ros2` 或 `chuyun_bringup` 的错误分支以及模拟 `ros2` 调用验证（默认与覆盖工作空间、launch 参数和退出码透传），**尚未用该脚本实机启动 bringup**。`start_leap_stack.sh` 仅在 WSL 的临时隔离 tmux 目录和模拟 ROS 命令下通过 58 项本地测试（含帮助/非法参数、环境与缺包、串口缺失/权限/占用、重复会话和 `--replace`、`--print`、命令下发与失败清理），**尚未用该封装整套实机启动**，详见第 11.6 节。`start_ubuntu.bat` 尚未在资源管理器双击和真实交互窗口里人工走查；`attach_leap_usb.bat`、`start_agent.sh`、`check_leap_status.sh` 仍**尚未在实车上完成整套冷启动走查**。补齐后请把结果记录到 STATUS 和实验记录，并更新这里的验证状态。
+> 验证范围：`start_ubuntu.bat` 已在本机通过 `cmd.exe` 实测启动 `Ubuntu-24.04`、进入仓库根目录、透传退出码，并验证帮助、名称校验和无效发行版提示；`attach_leap_usb.bat` 通过模拟 `usbipd` 场景验证；Agent 脚本通过语法、帮助和无设备检查；状态脚本通过模拟 `BatteryState` 与 `/odom` 数据验证；`move.sh` 通过 `bash -n`、参数校验和模拟 `ros2` 发布测试，覆盖默认值与环境变量、安全上限、发布异常以及 SIGINT/SIGTERM 补零。**2026-12-26 实车验证 `move.sh` 的 `forward`、`backward`、`left`、`right`、`stop`，动作方向和停车均符合预期**；实际时长、位移、时延和长时间稳定性尚无定量记录，故障注入测试不等同于实车验证。`start_leap_bringup.sh` 已通过 `bash -n`、帮助与参数校验、安装脚本缺失/覆盖层加载失败/找不到 `ros2` 或 `chuyun_bringup` 的错误分支以及模拟 `ros2` 调用验证（默认与覆盖工作空间、launch 参数和退出码透传），**尚未用该脚本实机启动 bringup**。`start_leap_stack.sh` 仅在 WSL 的临时隔离 tmux 目录和模拟 ROS 命令下通过 58 项本地测试（含帮助/非法参数、环境与缺包、串口缺失/权限/占用、重复会话和 `--replace`、`--print`、命令下发与失败清理），**尚未用该封装整套实机启动**，详见第 11.6 节。`start_rviz2.sh` 在 WSL 中通过 `bash -n`、可执行/帮助检查与当前环境的只读包解析确认，并在隔离模拟 ROS/RViz2 下通过 68 项本地测试（重新 source 两层、默认/覆盖与含空格工作空间、参数透传、退出码和失败分支）；**尚未用它实际打开 RViz2 窗口**，不记为实机 GUI 验收，详见第 9.4 节。`start_ubuntu.bat` 尚未在资源管理器双击和真实交互窗口里人工走查；`attach_leap_usb.bat`、`start_agent.sh`、`check_leap_status.sh` 仍**尚未在实车上完成整套冷启动走查**。补齐后请把结果记录到 STATUS 和实验记录，并更新这里的验证状态。
 >
-> `start_ubuntu.bat`、`attach_leap_usb.bat`、`start_agent.sh`、`check_leap_status.sh`、`start_leap_bringup.sh` 和 `start_leap_stack.sh` 不会清理旧的 `/cmd_vel` publisher，也不会自动发速度或停车。`start_leap_bringup.sh` 只加载环境并启动 bringup，自身不调用 `ros2 topic pub`；bringup 内含手柄遥操节点，仍须先清场并确认没有旧速度残留或重复发布源。`start_leap_stack.sh` 也不会等三个进程健康就绪或代替第 5 节的零速度；它只管理指定 tmux 会话并发送各窗口命令，不会清理其他终端里的旧 Agent、bringup、mapper 或速度发布源，详见第 11.6 节。`move.sh` 只在你显式运行时发布 `/cmd_vel`；运动结束、发布失败或中断时会尽力补发一次零速度，但不清理旧 publisher，也不能保证实际停车。请先按第 0 节清场，Agent 连接后再按第 5 节发零速度。
+> `start_ubuntu.bat`、`attach_leap_usb.bat`、`start_agent.sh`、`check_leap_status.sh`、`start_leap_bringup.sh`、`start_leap_stack.sh` 和 `start_rviz2.sh` 不会清理旧的 `/cmd_vel` publisher，也不会自动发速度或停车。`start_leap_bringup.sh` 只加载环境并启动 bringup，自身不调用 `ros2 topic pub`；bringup 内含手柄遥操节点，仍须先清场并确认没有旧速度残留或重复发布源。`start_leap_stack.sh` 也不会等三个进程健康就绪或代替第 5 节的零速度；它只管理指定 tmux 会话并发送各窗口命令，不会清理其他终端里的旧 Agent、bringup、mapper 或速度发布源，详见第 11.6 节。`start_rviz2.sh` 只重新加载/检查环境并前台启动 RViz2（显示层），不会停止或启动其他节点；它不能替代 bringup、SLAM 或第 5 节的零速度。`move.sh` 只在你显式运行时发布 `/cmd_vel`；运动结束、发布失败或中断时会尽力补发一次零速度，但不清理旧 publisher，也不能保证实际停车。请先按第 0 节清场，Agent 连接后再按第 5 节发零速度。
 >
-> 实验节点 `experiments/01-leap-ros2/obstacle_stop.py` 不在上述七个日常脚本内：它会持续发布 `/cmd_vel`（触发后后退、无触发时发零），仅用于第 10 节的近场闭环测试，不能和 `move.sh`、手柄遥操或其他发布源同时使用。
+> 实验节点 `experiments/01-leap-ros2/obstacle_stop.py` 不在上述八个日常脚本内：它会持续发布 `/cmd_vel`（触发后后退、无触发时发零），仅用于第 10 节的近场闭环测试，不能和 `move.sh`、手柄遥操或其他发布源同时使用。
 >
-> 想用一个 tmux 会话拉起 Agent、bringup 和 SLAM mapping，可按第 11.6 节使用 `start_leap_stack.sh`。它不会替代这里的清场、安全底线或首次实车走查。
+> 想用一个 tmux 会话拉起 Agent、bringup 和 SLAM mapping，可按第 11.6 节使用 `start_leap_stack.sh`。它不会替代这里的清场、安全底线或首次实车走查。需要 RViz2 看图时，按第 9.4 节用 `start_rviz2.sh` 在重新加载并校验过的环境中启动显示层。
 
 1. **Windows：启动 Ubuntu（WSL）**
 
@@ -384,6 +384,18 @@ odom
 
 ### 9.4 已验证的 RViz2 检查与已知显示现象
 
+为避免新终端漏加载环境导致 `package://` 解析失败，仓库新增了启动封装。先确保所需的 Agent/bringup（以及建图时的 SLAM mapping）已经运行，再从仓库根目录执行：
+
+```bash
+bash scripts/start_rviz2.sh
+bash scripts/start_rviz2.sh -d ~/my.rviz   # 其余参数原样传给 rviz2
+bash scripts/start_rviz2.sh -- --help      # 向 rviz2 透传 --help，而不是显示封装帮助
+```
+
+脚本默认每次重新 `source /opt/ros/jazzy/setup.bash` 与 `~/leap_ros_ws/install/setup.bash`，然后检查 `ROS_DISTRO` 为 `jazzy`、`AMENT_PREFIX_PATH` 同时含 ROS 与工作空间 `install`、`ros2`/`rviz2` 可找到、`rviz2` 包可解析，且 `chuyun_description` 的前缀位于指定工作空间的 `install` 内；全部通过才前台 `exec rviz2`。支持 `--ws <目录>`（优先）或 `LEAP_ROS_WS` 覆盖默认工作空间。`bash scripts/start_rviz2.sh --help` 看封装帮助；`--` 之后停止封装选项解析并全部透传。该封装只负责显示层，不启动 Agent/bringup/SLAM、不清理旧节点、不发速度命令，不能替代 bringup 或清场；若它报环境/缺包/错误覆盖层，先按[故障排查第 21 条](leap-ros2-troubleshooting.md)处理。
+
+**验证边界**：生产脚本已在 WSL 通过 `bash -n`、可执行/帮助和当前环境的只读包解析检查；隔离模拟 ROS/RViz2 下通过 68 项，覆盖两层 source、默认/覆盖与带空格工作空间、参数和退出码透传、帮助/缺值/环境/缺包/错误 overlay 失败分支。**尚未通过该封装实际打开 RViz2 窗口**，下面仍是此前手动实机启动后的观察，不外推到真实 GUI 验收。
+
 1. Fixed Frame 改为 `odom`。
 2. Add → RobotModel、TF，确认状态。交接报告 RobotModel 的 Status 正常，说明 URDF / mesh 可加载。
 3. 同时勾选 TF 时，模型一度显示成“管子”；取消勾选 TF 后恢复正常。
@@ -585,7 +597,13 @@ ros2 run tf2_ros tf2_echo map odom
 
 ### 11.4 在 RViz2 看地图（建议设置，尚未验收实际画面）
 
-在加载 ROS 与 `~/leap_ros_ws/install/setup.bash` 的环境中启动 RViz2 后：
+先确认 bringup 与 SLAM mapping 已运行，再从仓库根目录用已重新加载并校验环境的封装启动：
+
+```bash
+bash scripts/start_rviz2.sh
+```
+
+封装用法、环境校验与验证边界见第 9.4 节；它只打开 RViz2，不负责启动建图。打开后：
 
 1. 将 Fixed Frame 从 bringup 检查模型时的 `odom` 改为 `map`。
 2. Add → Map，Topic 选择 `/map`，QoS 选择 `Transient Local`；否则可能看不到后到的地图。
@@ -679,7 +697,7 @@ bash scripts/start_leap_stack.sh --print
 - [ ] 用 `bash scripts/start_leap_bringup.sh` 或等价的手动 `ros2 launch chuyun_bringup chuyun_bringup.launch.py` 启动；未重复启动 `robot_state_publisher`、EKF 或自写的 `odom` TF 发布者
 - [ ] 没有额外启动重复发布，且 `view_frames` 能看到 `odom → base_footprint → base_link → ...`，不是只有模型树；需要时再用 `ros2 topic info /tf -v` 核对发布者
 - [ ] `/odom` 的 `echo --once` 有 pose/twist；`/scan` 存在且 `echo --once` 字段合理（仅数据检查，不会触发避障）
-- [ ] 做避障/导航前已核对 `/scan` 正前方扇区、速度与安全距离；RViz2 需要时才开：看 RobotModel/TF 时 Fixed Frame 为 `odom`，看 SLAM 地图时用 `map`、Map QoS 为 `Transient Local`、LaserScan 用 `Best Effort`，完成关闭以减轻 WSL2 软件渲染负载
+- [ ] 做避障/导航前已核对 `/scan` 正前方扇区、速度与安全距离；RViz2 需要时才开：用 `bash scripts/start_rviz2.sh` 在重新加载的环境中启动，看 RobotModel/TF 时 Fixed Frame 为 `odom`，看 SLAM 地图时用 `map`、Map QoS 为 `Transient Local`、LaserScan 用 `Best Effort`，完成关闭以减轻 WSL2 软件渲染负载
 
 **运行 `experiments/01-leap-ros2/obstacle_stop.py` 时增加**
 
@@ -695,7 +713,7 @@ bash scripts/start_leap_stack.sh --print
 - [ ] 已确认 `chuyun_bringup`、`/odom` 与 `/scan` 正常；先运行 `bash scripts/move.sh stop`，不要同时运行 `move.sh`、`obstacle_stop.py` 或手柄遥操
 - [ ] 手动执行 `ros2 launch chuyun_navigation2 slam_toolbox_mapping.launch.py`，或用 `bash scripts/start_leap_stack.sh` 后 `tmux attach -t leap` 查看 `agent`、`bringup`、`mapping` 三个窗口日志；如 `leap` 已存在先辨认其来源，不盲目使用 `--replace`
 - [ ] `ros2 node list` 中可见 `/slam_toolbox`，`ros2 topic list` 中可见 `/map`（及 `/map_metadata` 等 SLAM 话题），`ros2 run tf2_ros tf2_echo map odom` 能看到 `map → odom`；不只凭 tmux 窗口仍在就认定栈健康
-- [ ] RViz2 用 `map` 作为 Fixed Frame，Map 的 QoS 为 `Transient Local`，新增 LaserScan 时用 `Best Effort`；软件渲染下只在需要时打开，完成关闭
+- [ ] RViz2 用 `bash scripts/start_rviz2.sh` 启动（它不代替上面的建图步骤）；Fixed Frame 用 `map`，Map 的 QoS 为 `Transient Local`，新增 LaserScan 时用 `Best Effort`；软件渲染下只在需要时打开，完成关闭
 - [ ] 先清场并确认低速、软障碍与可立即操作的断电条件，再遥控走图；如要评估 `obstacle_stop.py` 与建图的组合，明确它只前向触发且会续期后退，不能当作走图防撞保证，不能同时开多个速度源
 - [ ] 建图完成后才用 `nav2_map_server` 的 `map_saver_cli` 尝试保存到 `~/physical-ai-lab/maps/`，记录实际命令、文件、重启加载结果与质量问题（本次尚未执行/验证）
 
@@ -705,7 +723,7 @@ bash scripts/start_leap_stack.sh --print
 - 整理预置 EKF 的参数、输入/输出 topic、协方差来源；补原始轮式里程计与融合结果对比，检查是否只有单一 TF 发布者。
 - 已由 `obstacle_stop.py` 实车基本验证 ±30°/30 cm 前向触发、`-0.10 m/s` 后退、障碍移开后停止与雷达前向对齐；继续补可配置参数、带时间戳的重复测试、检测→零速度延迟、实际刹停/后退距离、误/漏触发、持续续期、车后不可见、扫描丢失/无效及退出补零的失败模式验证，M1.8 尚未全部过关。
 - SLAM 最小链路已通：补齐当前 `install`/源码补丁位置的完整 diff 与上游是否修复的核对；低速遥控走一圈，记录 `/map` 的分辨率、尺寸、覆盖/占用质量、漂移/重影/闭环与资源/频率，再用 `nav2_map_server map_saver_cli` 保存到 `~/physical-ai-lab/maps/` 并实跑重启加载。完整 Nav2 的点到点导航、生命周期、costmap、失败恢复与安全验证仍未完成；静态 TF 与 `map → odom` 出现不等于已验收。
-- 继续实车走查 `attach_leap_usb.bat`（UAC bind、默认 WSL 转发）、`start_agent.sh`、`check_leap_status.sh` 和电池显示；当前仍为本地/模拟验证。`start_leap_bringup.sh` 也完成本地模拟验证，还需实车走查它能否按预期启动、在 `Ctrl+C` 后退出并与手动命令等价；`start_leap_stack.sh` 需实机走查三个窗口的启动时序、Agent/串口错误、重复会话拒绝与 `--replace`/`exit` 清理，当前都**不记为实车验证**。`move.sh` 基本动作已实车通过，还需补实际时长、位移、响应、重复性和中断/补零失败的定量或故障记录。
+- 继续实车走查 `attach_leap_usb.bat`（UAC bind、默认 WSL 转发）、`start_agent.sh`、`check_leap_status.sh` 和电池显示；当前仍为本地/模拟验证。`start_leap_bringup.sh` 也完成本地模拟验证，还需实车走查它能否按预期启动、在 `Ctrl+C` 后退出并与手动命令等价；`start_leap_stack.sh` 需实机走查三个窗口的启动时序、Agent/串口错误、重复会话拒绝与 `--replace`/`exit` 清理，当前都**不记为实车验证**。`start_rviz2.sh` 还需在真实 WSL 图形会话中走查开窗、参数透传、`package://` 模型/地图显示与关闭，当前只算静态/只读/隔离模拟验证。`move.sh` 基本动作已实车通过，还需补实际时长、位移、响应、重复性和中断/补零失败的定量或故障记录。
 - 在资源管理器双击 `start_ubuntu.bat`，在真实交互终端窗口中人工确认使用体验（当前仅通过 `cmd.exe` 自动化验证）。
 - 确认 `/battery_state` 的实车电量、电压字段是否有效，以及刷新周期和低电量表现。
 - 归档 `~/leap_ros_ws` 上游 commit、原始构建日志/警告脱敏摘要、实际 `view_frames` 生成文件和 TF 各边频率；不要把交接整理图当原始文件。
