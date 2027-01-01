@@ -348,11 +348,21 @@ colcon build --packages-select chuyun_navigation2
 source install/setup.bash
 ```
 
-**重启建图 launch 后**：小车移动时 `map → odom` 开始变化，RViz2 地图随移动更新、扩展。键盘遥控默认速度偏快，建议低速：
+**重启建图 launch 后**：小车移动时 `map → odom` 开始变化，RViz2 地图随移动更新、扩展。键盘遥控默认速度偏快；2027-01-01 晚间实车建图时用的是已安装节点的手动低速入口（当时仓库还没有 `start_teleop.sh`）：
 
 ```bash
 ros2 run teleop_twist_keyboard teleop_twist_keyboard --ros-args -p speed:=0.15 -p turn:=0.5
 ```
+
+同日深夜已补齐 `scripts/start_teleop.sh`，后续优先在仓库根目录使用封装，默认同样是 `speed=0.15 m/s`、`turn=0.5 rad/s`：
+
+```bash
+bash scripts/start_teleop.sh
+bash scripts/start_teleop.sh --speed 0.1 --turn 0.4   # 可选：仅本次覆盖
+bash scripts/start_teleop.sh --help
+```
+
+脚本每次重新 source `/opt/ros/jazzy/setup.bash` 与所选工作空间的 `install/setup.bash`，校验 ROS 发行版、`teleop_twist_keyboard` 包和可执行文件后，在前台运行已安装节点并透传退出码；支持 `--ws`、`LEAP_ROS_WS`、`TELEOP_SPEED`、`TELEOP_TURN` 与 `--` 透传，速度范围 `(0,0.5]`、转向范围 `(0,1.0]`。它不启动 Agent/bringup/SLAM，不清理旧 publisher，也不发初始零速度；只在清场、确认唯一可信速度源后使用，持续按键会持续移动，离开前先按 `k` 或空格停稳再 `Ctrl+C`，异常先物理断电。封装已通过 WSL 语法/可执行、帮助、真实 WSL 包可见性检查与 69 项隔离模拟，**尚未实车验证**，上面的建图实车经过仍属于手动入口。若要结束 WSL，先完成安全收尾并保存工作，再用 `scripts\stop_ubuntu.bat`；它只强制终止指定发行版，不会发零速度、保证停车或保存，不是急停。完整用法、验证边界和安全警告见[键盘遥控与关闭 Ubuntu 脚本记录](../journal/2027-01-01-teleop-wrapper-and-stop-ubuntu.md)。
 
 本次已用低速遥控完成一圈并回到起点附近做 loop closure（闭环），然后保存地图。上述速率数值来自交接实测报告；没有归档原始 rosbag、每条日志、调参前定量轨迹或调参前后的精度对比，所以不能写成已找到唯一理论根因或已完成量化地图验收。若重构建后仍不更新，先确认正在使用修改后的 install 配置（核对重建输出并重新 source），再查 `/slam_toolbox`、`/scan` QoS、TF、EKF 与时间戳；不要直接把所有阈值再压到很小。完整经过、产物与未验收项见 [SLAM 建图、地图保存与 RViz2 记录](../journal/2027-01-01-slam-map-save-and-rviz.md)。
 

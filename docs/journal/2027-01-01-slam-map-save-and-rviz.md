@@ -99,7 +99,7 @@ source install/setup.bash
   ros2 run teleop_twist_keyboard teleop_twist_keyboard --ros-args -p speed:=0.15 -p turn:=0.5
   ```
 
-- 交接提到 `scripts/start_teleop.sh`，但检查 Windows 仓库、WSL `~/physical-ai-lab/scripts/`，以及搜索 `~/physical-ai-lab`、`~/leap_ros_ws` 均未找到该封装；仓库中只有上游 `chuyun_joy_teleop` 包。因此本记录只把上面的 `ros2 run` 命令作为可参考的低速遥控方式，**不把 `start_teleop.sh` 写成已归档或已验证脚本**。若之后补入该脚本，应实测后单独更新文档。
+- 交接提到 `scripts/start_teleop.sh`，但检查 Windows 仓库、WSL `~/physical-ai-lab/scripts/`，以及搜索 `~/physical-ai-lab`、`~/leap_ros_ws` 均未找到该封装；仓库中只有上游 `chuyun_joy_teleop` 包。因此本记录只把上面的 `ros2 run` 命令作为可参考的低速遥控方式，**不把 `start_teleop.sh` 写成已归档或已验证脚本**。若之后补入该脚本，应实测后单独更新文档。**2027-01-01 深夜补记**：随后已新增 `scripts/start_teleop.sh`，在重新加载并校验环境后前台启动相同的低速键盘遥控默认值；它目前通过 WSL 语法/可执行、帮助、真实 WSL 包可见性检查与 69 项隔离模拟，**尚未实车使用**，不把本页实车走图归为封装验收。同时新增收尾用 `scripts/stop_ubuntu.bat`（只强制终止指定 WSL 发行版，并非停车/急停）；详见[键盘遥控与关闭 Ubuntu 脚本记录](2027-01-01-teleop-wrapper-and-stop-ubuntu.md)。
 - 证据边界：交接确认地图随动更新和完成回环；未提供累计行驶时间、速度曲线、地图面积、覆盖完整率、重影/漂移量化、闭环次数、CPU/内存或长时间稳定性数据，也没有原始录屏/日志。
 
 ### 6. 保存地图与 RViz2 配置

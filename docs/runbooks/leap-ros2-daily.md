@@ -6,6 +6,8 @@
 >
 > 2027-01-01 晚间 SLAM 进展：修复 `start_rviz2.sh` 的 AMENT 误报后，已实机通过封装打开 RViz2 并正常显示 RobotModel；`package://` mesh 报错的根因是启动环境未完整 source `~/leap_ros_ws/install/setup.bash`。`slam_toolbox` 已实机低速走图并回到起点附近做回环，调低配置触发阈值后地图随小车移动更新；地图已保存为 `maps/leap_lab_v1.pgm` / `maps/leap_lab_v1.yaml`，RViz2 配置已保存为 `config/leap_slam.rviz`。保存文件存在，但尚未验收重启后的地图重载一致性、覆盖质量、闭环可重复性或资源/频率定量数据。**Nav2 尚未启动验证，下一主线是 P3 导航。** 详见第 9、10、11 节。
 >
+> 2027-01-01 深夜补充：仓库已新增 `scripts/start_teleop.sh`（重新加载并校验环境后前台启动低速键盘遥控，默认 `speed=0.15 m/s`、`turn=0.5 rad/s`）和 Windows 侧 `scripts/stop_ubuntu.bat`（确认后仅对指定发行版执行 `wsl --terminate`）。前者通过 WSL 语法、包可见性与 69 项隔离模拟，**未实车遥控验收**；后者通过 47 项 Windows 隔离模拟及真实 WSL 不存在发行版错误路径，**未真实终止运行中的 Ubuntu**。两者不替代清场、发零速度、物理急停或第 8 节收尾；`stop_ubuntu` 会强制结束该发行版全部进程且不保证停车/保存。详见[本次记录](../journal/2027-01-01-teleop-wrapper-and-stop-ubuntu.md)。
+>
 > 相关文档：[项目状态](<../../STATUS.md>) · [故障排查](leap-ros2-troubleshooting.md) · [实验记录模板](<../templates/session-log.md>)
 
 ## 开始前的安全底线
@@ -27,13 +29,13 @@
 
 ## 日常推荐：用脚本连接、检查和快捷点动
 
-> 验证范围：`start_ubuntu.bat` 已在本机通过 `cmd.exe` 实测启动 `Ubuntu-24.04`、进入仓库根目录、透传退出码，并验证帮助、名称校验和无效发行版提示；`attach_leap_usb.bat` 通过模拟 `usbipd` 场景验证；`start_agent.sh` 通过语法、帮助和无设备检查；`check_leap_status.sh` 通过模拟 `BatteryState` 与 `/odom` 数据验证；`move.sh` 通过 `bash -n`、参数校验和模拟 `ros2` 发布测试，覆盖默认值与环境变量、安全上限、发布异常以及 SIGINT/SIGTERM 补零，**2026-12-26 实车验证 `forward`、`backward`、`left`、`right`、`stop` 的方向与停车正确**，但实际时长、位移、时延和长时间稳定性仍无定量记录。`start_leap_bringup.sh` 通过语法、帮助/参数校验及模拟启动验证（默认与覆盖工作空间、launch 参数、退出码透传），尚未用它完成整套实车走查。`start_leap_stack.sh` 仅在隔离 tmux 与模拟 ROS 命令下通过 58 项测试，尚未用封装完成整套实机启动；详见第 11.6 节。`start_rviz2.sh` 通过语法、可执行、帮助与真实 WSL 环境预检；修复 AMENT 误报后，隔离模拟 ROS/RViz2 通过 77 项回归断言。**2027-01-01 晚间实机已通过该封装打开 RViz2，RobotModel 正常显示，并用于观察 SLAM；未归档全量 GUI 交互、参数透传、关闭行为或原始日志，因此不把一次实机使用扩大为全部分支的实机验收**，详见第 9.4 节。
+> 验证范围：`start_ubuntu.bat` 已在本机通过 `cmd.exe` 实测启动 `Ubuntu-24.04`、进入仓库根目录、透传退出码，并验证帮助、名称校验和无效发行版提示；`attach_leap_usb.bat` 通过模拟 `usbipd` 场景验证；`start_agent.sh` 通过语法、帮助和无设备检查；`check_leap_status.sh` 通过模拟 `BatteryState` 与 `/odom` 数据验证；`move.sh` 通过 `bash -n`、参数校验和模拟 `ros2` 发布测试，覆盖默认值与环境变量、安全上限、发布异常以及 SIGINT/SIGTERM 补零，**2026-12-26 实车验证 `forward`、`backward`、`left`、`right`、`stop` 的方向与停车正确**，但实际时长、位移、时延和长时间稳定性仍无定量记录。`start_leap_bringup.sh` 通过语法、帮助/参数校验及模拟启动验证（默认与覆盖工作空间、launch 参数、退出码透传），尚未用它完成整套实车走查。`start_leap_stack.sh` 仅在隔离 tmux 与模拟 ROS 命令下通过 58 项测试，尚未用封装完成整套实机启动；详见第 11.6 节。`start_rviz2.sh` 通过语法、可执行、帮助与真实 WSL 环境预检；修复 AMENT 误报后，隔离模拟 ROS/RViz2 通过 77 项回归断言。**2027-01-01 晚间实机已通过该封装打开 RViz2，RobotModel 正常显示，并用于观察 SLAM；未归档全量 GUI 交互、参数透传、关闭行为或原始日志，因此不把一次实机使用扩大为全部分支的实机验收**，详见第 9.4 节。`start_teleop.sh` 通过 WSL `bash -n`/可执行、真实 WSL 的包与可执行可见性检查和 69 项隔离模拟，**尚未实车验证**；`stop_ubuntu.bat` 通过 47 项 Windows 隔离模拟及真实 WSL 的不存在发行版错误路径，**未真实终止运行中的 Ubuntu**。
 >
-> 交接提到的 `start_teleop.sh` 当前不在 `scripts/` 目录中；遥控使用已安装的 `ros2 run teleop_twist_keyboard teleop_twist_keyboard` 命令，见第 11.5 节，不把缺失的脚本写成可用入口。
+> `scripts/start_teleop.sh` 与 `scripts/stop_ubuntu.bat` 已于 2027-01-01 深夜补齐。低速键盘遥控优先用 `bash scripts/start_teleop.sh`（也可手动运行已安装的 `ros2 run teleop_twist_keyboard ...`，见第 11.5.2 节）；关闭 WSL 的说明见第 8 节。两者目前只有隔离模拟与上述非实车检查，不能写成实车验收通过。
 >
-> `start_ubuntu.bat`、`attach_leap_usb.bat`、`start_agent.sh`、`check_leap_status.sh`、`start_leap_bringup.sh`、`start_leap_stack.sh` 和 `start_rviz2.sh` 不会清理旧的 `/cmd_vel` publisher，也不会自动发速度或停车。`start_leap_bringup.sh` 只加载环境并启动 bringup，自身不调用 `ros2 topic pub`；bringup 内含手柄遥操节点，仍须先清场并确认没有旧速度残留或重复发布源。`start_leap_stack.sh` 也不会等三个进程健康就绪或代替第 5 节的零速度；它只管理指定 tmux 会话并发送各窗口命令，不会清理其他终端里的旧 Agent、bringup、mapper 或速度发布源，详见第 11.6 节。`start_rviz2.sh` 只重新加载/检查环境并前台启动 RViz2（显示层），不会停止或启动其他节点；它不能替代 bringup、SLAM 或第 5 节的零速度。`move.sh` 只在你显式运行时发布 `/cmd_vel`；运动结束、发布失败或中断时会尽力补发一次零速度，但不清理旧 publisher，也不能保证实际停车。请先按第 0 节清场，Agent 连接后再按第 5 节发零速度。
+> `start_ubuntu.bat`、`attach_leap_usb.bat`、`start_agent.sh`、`check_leap_status.sh`、`start_leap_bringup.sh`、`start_leap_stack.sh`、`start_rviz2.sh` 和 `start_teleop.sh` 不会清理旧的 `/cmd_vel` publisher，也不会自动发速度或停车。`start_leap_bringup.sh` 只加载环境并启动 bringup，自身不调用 `ros2 topic pub`；bringup 内含手柄遥操节点，仍须先清场并确认没有旧速度残留或重复发布源。`start_leap_stack.sh` 也不会等三个进程健康就绪或代替第 5 节的零速度；它只管理指定 tmux 会话并发送各窗口命令，不会清理其他终端里的旧 Agent、bringup、mapper 或速度发布源，详见第 11.6 节。`start_rviz2.sh` 只重新加载/检查环境并前台启动 RViz2（显示层），不会停止或启动其他节点；它不能替代 bringup、SLAM 或第 5 节的零速度。`start_teleop.sh` 只重新加载/校验环境并在前台启动 `teleop_twist_keyboard`，不会清场、发初始零速度或停止其他节点；节点运行后按键会驱动 `/cmd_vel`，必须确认它是唯一可信速度源，先按第 5 节发零速度、清场并准备物理断电。`stop_ubuntu.bat` 只在 Windows 侧确认后强制终止指定 WSL 发行版，不是正常关机、发零速度、保证停车或保存工作的工具。`move.sh` 只在你显式运行时发布 `/cmd_vel`；运动结束、发布失败或中断时会尽力补发一次零速度，但不清理旧 publisher，也不能保证实际停车。请先按第 0 节清场，Agent 连接后再按第 5 节发零速度。
 >
-> 实验节点 `experiments/01-leap-ros2/obstacle_stop.py` 不在上述八个日常脚本内：它会持续发布 `/cmd_vel`（触发后后退、无触发时发零），仅用于第 10 节的近场闭环测试，不能和 `move.sh`、手柄遥操或其他发布源同时使用。
+> 实验节点 `experiments/01-leap-ros2/obstacle_stop.py` 不在上述十个日常脚本内：它会持续发布 `/cmd_vel`（触发后后退、无触发时发零），仅用于第 10 节的近场闭环测试，不能和 `move.sh`、`start_teleop.sh`、手柄遥操或其他发布源同时使用。
 >
 > 想用一个 tmux 会话拉起 Agent、bringup 和 SLAM mapping，可按第 11.6 节使用 `start_leap_stack.sh`。它不会替代这里的清场、安全底线或首次实车走查。需要 RViz2 看图时，按第 9.4 节用 `start_rviz2.sh` 在重新加载并校验过的环境中启动显示层。
 
@@ -46,6 +48,8 @@
    ```
 
    脚本默认启动 `Ubuntu-24.04`，确认发行版可用后进入仓库根目录并打开交互终端。需要其他已安装的发行版时可传入名称（仅字母、数字、点、下划线和连字符，不含空格），可用环境变量 `UBUNTU_WSL_DISTRO` 指定默认发行版（传入的参数优先），详情见 `scripts\start_ubuntu.bat --help`。需要多个 WSL 终端时，可在另一个 Windows 终端中再次运行本脚本。它只打开 Ubuntu 终端，不映射 USB、不启动 Agent，也不发送速度命令。
+
+   全部测试结束、按第 8 节确认小车已停稳或断电并保存工作后，可在 Windows 仓库根目录运行 `scripts\stop_ubuntu.bat` 关闭 WSL；它默认只针对 `Ubuntu-24.04`，会显示强制终止警告并要求输入 `y`，确认已保存后可传 `-y`/`--yes`。`--help` 可查看其他发行版与 `UBUNTU_WSL_DISTRO` 用法。它执行 `wsl --terminate` 而非 `wsl --shutdown`，只结束指定发行版内全部终端、节点和进程；**不是正常关机、停车或急停，不会先发零速度或保存工作**。详细安全边界见第 8 节。
 
 2. **Windows：另开 PowerShell，映射 USB**
 
@@ -295,13 +299,14 @@ ros2 topic pub --once /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.0}, angul
 2. 在终端 A 按 `Ctrl+C` 停止 Agent。
 3. 关闭所有速度发布终端。
 4. 关闭小车电源。
-5. 可选：在 Windows PowerShell 中断开 USB：
+5. 可选（Windows，结束 WSL）：确认小车已停稳或已断电，速度源、Agent 和需要保存的工作都已妥善结束，然后在仓库根目录运行 `scripts\stop_ubuntu.bat`。默认目标是 `Ubuntu-24.04`；它会先显示警告并要求输入 `y`，确认已保存后可传 `-y`/`--yes` 跳过确认，其他已安装发行版可传名称或设置 `UBUNTU_WSL_DISTRO`，`--help` 看完整用法。脚本仅调用 `wsl --terminate <发行版>`（不是 `wsl --shutdown`），会**强制结束该发行版中全部终端、节点和进程**，不保证它们优雅退出或保存当前工作，更不会保证小车停车或发零速度。仅在正常安全收尾之后使用；不确定车是否停稳或仍有异常运动时，先物理断电，不要把关闭 WSL 当急停。验证范围：47 项 Windows 隔离模拟与真实 WSL 不存在发行版错误路径，未真实终止运行中的 Ubuntu。
+6. 可选：在 Windows PowerShell 中断开 USB：
 
    ```powershell
    usbipd detach --busid <BUSID>
    ```
 
-6. 记录本次结果（用了哪条命令、观察到了什么、有没有异常）。模板见[实验记录模板](<../templates/session-log.md>)。
+7. 记录本次结果（用了哪条命令、观察到了什么、有没有异常）。模板见[实验记录模板](<../templates/session-log.md>)。
 
 ## 9. 机器人 bringup、完整 TF 与感知检查（2026-12-29 更新）
 
@@ -647,11 +652,23 @@ source install/setup.bash
 
 #### 11.5.2 低速遥控与保存结果
 
-交接指出键盘遥控默认速度偏快，建议用低速参数（当前仓库没有交接提到的 `start_teleop.sh`，用已安装包的 `ros2 run` 入口）：
+交接指出键盘遥控默认速度偏快，建议用低速参数。当时仓库没有交接提到的 `start_teleop.sh`，因此实车走图使用的是已安装包的手动入口：
 
 ```bash
 ros2 run teleop_twist_keyboard teleop_twist_keyboard --ros-args -p speed:=0.15 -p turn:=0.5
 ```
+
+2027-01-01 深夜已补齐 `scripts/start_teleop.sh`，后续优先在仓库根目录用封装入口；默认值同样是保守的 `speed=0.15 m/s`、`turn=0.5 rad/s`：
+
+```bash
+bash scripts/start_teleop.sh
+bash scripts/start_teleop.sh --speed 0.1 --turn 0.4   # 可选：本次覆盖
+bash scripts/start_teleop.sh --help
+```
+
+- 封装每次重新加载 `/opt/ros/jazzy/setup.bash` 与所选工作空间的 `install/setup.bash`，确认 ROS 发行版、`teleop_twist_keyboard` 包和可执行文件后，在前台启动已安装节点并透传退出码。支持 `--speed`（`(0,0.5]`）、`--turn`（`(0,1.0]`）、`--ws`、环境变量 `TELEOP_SPEED`/`TELEOP_TURN`/`LEAP_ROS_WS`；`--` 后的参数追加到预设 ROS 参数后。它不启动/停止 Agent、bringup、SLAM、Nav2，也不检查 `/leap_ros` 是否在线。
+- 启动前先按第 0、5 节清场、发零速度；节点运行后 `i/j/k/l` 等按键驱动，**持续按键会持续发布速度**。先架空或在安全场地低速短时确认方向；离开前先按 `k` 或空格发零速度并看小车停稳，再按 `Ctrl+C`。出现异常先物理断电。它已通过 WSL 语法、真实 WSL 的包可见性检查和 69 项隔离模拟，**尚未用封装实车驱动小车**；上文的实车走图证据仍属于手动入口，等价回退命令继续保留。
+- 安全边界：`start_teleop.sh` 启动后就是 `/cmd_vel` 速度源，不能和 `move.sh`、`obstacle_stop.py`、手柄遥操或旧 publisher 同时驱动；软件停车/退出不等于物理急停。完整用法、测试项与关闭 WSL 的警告见[键盘遥控与关闭 Ubuntu 记录](../journal/2027-01-01-teleop-wrapper-and-stop-ubuntu.md)。
 
 - 已用低速遥控走完一圈并回到起点附近做 loop closure；走图时只保留一个可信速度源，先清场并保持车后/周边净空。
 - 已保存地图到 `~/physical-ai-lab/maps/leap_lab_v1`，仓库实际文件为 `maps/leap_lab_v1.pgm`（23,451 字节）与 `maps/leap_lab_v1.yaml`（133 字节）；YAML 显示 `mode: trinary`、`resolution: 0.050`、`origin: [-0.894, -1.225, 0]`、`negate: 0`、`occupied_thresh: 0.65`、`free_thresh: 0.196`。
@@ -730,6 +747,7 @@ bash scripts/start_leap_stack.sh --print
 - [ ] 运动终端已关闭
 - [ ] 小车已断电
 - [ ] 已记录本次结果
+- [ ] 如需关闭 WSL：仅在以上安全收尾后运行 `scripts\stop_ubuntu.bat`，明白它只强制终止指定发行版且不保证停车/保存；异常先物理断电
 
 **启动 `chuyun_bringup` / 检查 TF 与感知时增加**
 
@@ -755,7 +773,7 @@ bash scripts/start_leap_stack.sh --print
 - [ ] 手动执行 `ros2 launch chuyun_navigation2 slam_toolbox_mapping.launch.py`，或用 `bash scripts/start_leap_stack.sh` 后 `tmux attach -t leap` 查看 `agent`、`bringup`、`mapping` 三个窗口日志；如 `leap` 已存在先辨认来源，不盲目使用 `--replace`。`start_leap_stack.sh` 仍只做过隔离模拟，不等于整套实车走查通过
 - [ ] `ros2 node list` 可见 `/slam_toolbox`，`ros2 topic list` 可见 `/map`（及 `/map_metadata`），`ros2 run tf2_ros tf2_echo map odom` 能看到 `map → odom`，`ros2 topic hz /map` 有持续发布；不只凭 tmux 窗口仍在就认定栈健康
 - [ ] RViz2 用 `bash scripts/start_rviz2.sh -d ~/physical-ai-lab/config/leap_slam.rviz` 启动（它不代替 mapping）；已保存配置使用 Fixed Frame `map`、Map `Transient Local`/`Reliable`、LaserScan `Volatile`/`Reliable`（手动添加 LaserScan 时按 `/scan` 的 `BEST_EFFORT` 发布端 QoS 选择）；慢速移动时确认地图实际更新/扩展，完成关闭以减轻 WSL2 软件渲染负载
-- [ ] 已清场并确认低速、软障碍、车后净空和可立即操作的断电条件；键盘遥控使用 `ros2 run teleop_twist_keyboard teleop_twist_keyboard --ros-args -p speed:=0.15 -p turn:=0.5`（当前没有 `start_teleop.sh`）；如评估 `obstacle_stop.py` 与建图组合，明确它只前向触发且会续期后退，不能当走图防撞保证
+- [ ] 已清场并确认低速、软障碍、车后净空和可立即操作的断电条件；键盘遥控优先用 `bash scripts/start_teleop.sh`（默认 `speed=0.15`、`turn=0.5`；尚未实车验证该封装），或手动运行 `ros2 run teleop_twist_keyboard teleop_twist_keyboard --ros-args -p speed:=0.15 -p turn:=0.5`；持续按键会持续发布，先按 `k`/空格停稳再退出。如评估 `obstacle_stop.py` 与建图组合，明确它只前向触发且会续期后退，不能当走图防撞保证
 - [ ] 完成走图、回环后保存地图并检查 `maps/leap_lab_v1.pgm` 与 `.yaml`；保存/配置存在不等于重载通过。一次走图/存图已完成，仍需实跑重启重载、记录质量与重复性；Nav2 尚未验证，下一步按 P3 停 mapping 后加载已保存地图启动 Nav2
 
 ## 待补充
@@ -764,7 +782,7 @@ bash scripts/start_leap_stack.sh --print
 - 整理预置 EKF 的参数、输入/输出 topic、协方差来源；补原始轮式里程计与融合结果对比，检查是否只有单一 TF 发布者。
 - 已由 `obstacle_stop.py` 实车基本验证 ±30°/30 cm 前向触发、`-0.10 m/s` 后退、障碍移开后停止与雷达前向对齐；继续补可配置参数、带时间戳的重复测试、检测→零速度延迟、实际刹停/后退距离、误/漏触发、持续续期、车后不可见、扫描丢失/无效及退出补零的失败模式验证，M1.8 尚未全部过关。
 - SLAM 已于 2027-01-01 晚间完成一次实机低速走图、回环与保存：`maps/leap_lab_v1.pgm`、`maps/leap_lab_v1.yaml` 和 `config/leap_slam.rviz` 已在仓库；仍需补齐 `install`/源码补丁位置的完整 diff 与上游核对，保存/复核实际 `slam_toolbox` 参数、原始日志与回环事件，并实跑重启后的地图重载。继续记录 `/map` 的尺寸、分辨率、覆盖/占用质量、漂移/重影、闭环可重复性与资源/频率。**下一步按 P3 加载已保存地图启动 Nav2；重载/质量验收与导航验证并行保留为待办，Nav2 尚未启动，不能把一次建图或存图写成导航通过。**
-- 继续实车走查 `attach_leap_usb.bat`（UAC bind、默认 WSL 转发）、`start_agent.sh`、`check_leap_status.sh` 和电池显示；当前仍为本地/模拟验证。`start_leap_bringup.sh` 还需实车走查参数覆盖、前台启动、`Ctrl+C` 退出并与手动命令等价；`start_leap_stack.sh` 仍需实机走查三个窗口时序、Agent/串口错误、重复会话拒绝与 `--replace`/清理，当前都不记为整套实车走查通过。`start_rviz2.sh` 已在 2027-01-01 晚间实机通过封装正常打开并显示 RobotModel，但仍需归档可复现的 GUI 日志/截图、参数透传与关闭行为证据；其余失败分支目前为静态/隔离模拟验证。`move.sh` 基本动作已实车通过，还需补实际时长、位移、响应、重复性和中断/补零失败的定量或故障记录。
+- 继续实车走查 `attach_leap_usb.bat`（UAC bind、默认 WSL 转发）、`start_agent.sh`、`check_leap_status.sh` 和电池显示；当前仍为本地/模拟验证。`start_leap_bringup.sh` 还需实车走查参数覆盖、前台启动、`Ctrl+C` 退出并与手动命令等价；`start_leap_stack.sh` 仍需实机走查三个窗口时序、Agent/串口错误、重复会话拒绝与 `--replace`/清理，当前都不记为整套实车走查通过。`start_rviz2.sh` 已在 2027-01-01 晚间实机通过封装正常打开并显示 RobotModel，但仍需归档可复现的 GUI 日志/截图、参数透传与关闭行为证据；其余失败分支目前为静态/隔离模拟验证。`move.sh` 基本动作已实车通过，还需补实际时长、位移、响应、重复性和中断/补零失败的定量或故障记录。`start_teleop.sh` 目前在 WSL 语法/帮助、真实 WSL 的包可见性与 69 项隔离模拟通过，仍需实车验证低速方向、按键停车、持续按键与 `Ctrl+C`；`stop_ubuntu.bat` 通过 47 项 Windows 隔离模拟和真实 WSL 不存在发行版的错误路径，仍需保存工作后对真实交互确认与强制终止影响做人工走查，不把关闭 WSL 当急停。
 - 在资源管理器双击 `start_ubuntu.bat`，在真实交互终端窗口中人工确认使用体验（当前仅通过 `cmd.exe` 自动化验证）。
 - 确认 `/battery_state` 的实车电量、电压字段是否有效，以及刷新周期和低电量表现。
 - 归档 `~/leap_ros_ws` 上游 commit、原始构建日志/警告脱敏摘要、实际 `view_frames` 生成文件和 TF 各边频率；不要把交接整理图当原始文件。

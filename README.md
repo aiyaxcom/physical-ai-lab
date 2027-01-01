@@ -12,7 +12,7 @@
 >
 > **2027-01-01 晚间 SLAM 更新**：RViz2 的 `package://` mesh 报错已定位为终端没有完整加载 `~/leap_ros_ws/install/setup.bash`；`scripts/start_rviz2.sh` 每次重新 source 两层环境并校验包来源，实机通过封装已正常显示 RobotModel。清理 `slam_toolbox_mapping.launch.py` 的 `/root/slam_ws` 硬编码检查后，进一步把“地图不更新”定位为触发阈值过高：`minimum_travel_distance`、`minimum_travel_heading`、`minimum_time_interval` 调为 0.2，`transform_timeout` 调为 0.5，`map_update_interval` 调为 0.5。重新构建 `chuyun_navigation2` 后 `map → odom` 随小车移动变化，低速走完一圈并回起点附近做回环，地图已保存为 `maps/leap_lab_v1.{pgm,yaml}`，RViz2 配置已保存为 `config/leap_slam.rviz`（提交 `13c00a6`）。
 >
-> **当前缺口与下一步**：一次完整实车建图、回环、存图已有记录，但地图重启重载/一致性、重复建图和地图质量/资源量化仍未验收，不能写成 M1.6 全部过关。M1.7 尚未启动验证，当前唯一主线是 P3：停掉 mapping，用 `chuyun_navigation2/navigation2.launch.py` 加载已保存地图并启动 Nav2，用 `start_rviz2.sh -d ~/physical-ai-lab/config/leap_slam.rviz` 打开 RViz2，再发 `2D Goal Pose` 观察路径、代价地图、恢复行为和失败模式。M1.8 硬编码与安全/量化缺口、M1.4 外参/IMU 与 M1.5 EKF 对比待办保留。交接提到的 `start_teleop.sh` 未在仓库或 WSL 找到；低速遥控可先按下方命令运行 `teleop_twist_keyboard`。
+> **当前缺口与下一步**：一次完整实车建图、回环、存图已有记录，但地图重启重载/一致性、重复建图和地图质量/资源量化仍未验收，不能写成 M1.6 全部过关。M1.7 尚未启动验证，当前唯一主线是 P3：停掉 mapping，用 `chuyun_navigation2/navigation2.launch.py` 加载已保存地图并启动 Nav2，用 `start_rviz2.sh -d ~/physical-ai-lab/config/leap_slam.rviz` 打开 RViz2，再发 `2D Goal Pose` 观察路径、代价地图、恢复行为和失败模式。M1.8 硬编码与安全/量化缺口、M1.4 外参/IMU 与 M1.5 EKF 对比待办保留。交接提到的 `start_teleop.sh` 已于 2027-01-01 深夜补齐为低速键盘遥控封装（隔离模拟验证，见[键盘遥控与关闭 Ubuntu 脚本记录](docs/journal/2027-01-01-teleop-wrapper-and-stop-ubuntu.md)），同时新增关闭 WSL 的 `stop_ubuntu.bat`；两者仍待实车/人工走查。
 >
 > 看当前进度：[STATUS.md](STATUS.md)　·　看完整路线：[ROADMAP.md](ROADMAP.md)　·　看最新记录：[SLAM 实车建图与存图](docs/journal/2027-01-01-slam-map-save-and-rviz.md)
 
@@ -35,9 +35,9 @@
 > 首次测试、改动固件或控制逻辑后，**先架空车轮**。异常运动时先切断小车电源或按急停，再查软件。
 > 清场、安全测试、关机和异常流程见[每日 runbook](docs/runbooks/leap-ros2-daily.md)。
 
-### 日常基础运动流程（5 个脚本）
+### 日常基础运动流程
 
-> `start_ubuntu.bat` 已在本机 WSL 实测；`move.sh` 已实车验证五个命令的动作方向和停车；`start_rviz2.sh` 已实机通过封装正常显示 RobotModel 并用于建图。`attach_leap_usb.bat`、`start_agent.sh`、`check_leap_status.sh`、`start_leap_bringup.sh` 仍为本地/模拟验证；`start_leap_stack.sh` 仅通过本地隔离模拟，尚未整套实车走查。`attach_leap_usb.bat` 的 UAC bind、`start_agent.sh` 真实连接、`check_leap_status.sh` 的实车电池数据及 `move.sh` 的定量时长/位移/时延仍须记录。需要查看已保存地图时用下方 [RViz2 快捷启动脚本](#rviz2-快捷启动2027-01-01-已实机显示-robotmodel) 和 `-d ~/physical-ai-lab/config/leap_slam.rviz`，避免在未加载工作空间的终端中遇到 `package://` 解析失败。
+> `start_ubuntu.bat` 已在本机 WSL 实测；`move.sh` 已实车验证五个命令的动作方向和停车；`start_rviz2.sh` 已实机通过封装正常显示 RobotModel 并用于建图。`attach_leap_usb.bat`、`start_agent.sh`、`check_leap_status.sh`、`start_leap_bringup.sh`、`start_teleop.sh` 仍为本地/模拟验证；`stop_ubuntu.bat` 通过 Windows 隔离模拟和真实 WSL 的不存在发行版错误路径，未对真实 Ubuntu 执行终止；`start_leap_stack.sh` 仅通过本地隔离模拟，尚未整套实车走查。`attach_leap_usb.bat` 的 UAC bind、`start_agent.sh` 真实连接、`check_leap_status.sh` 的实车电池数据、`move.sh` 的定量时长/位移/时延及新脚本的实车走查仍须记录。需要查看已保存地图时用下方 [RViz2 快捷启动脚本](#rviz2-快捷启动2027-01-01-已实机显示-robotmodel) 和 `-d ~/physical-ai-lab/config/leap_slam.rviz`，避免在未加载工作空间的终端中遇到 `package://` 解析失败。
 
 1. **Windows：启动 Ubuntu（WSL）**
 
@@ -46,6 +46,8 @@
    ```
 
    脚本会启动 WSL 的 `Ubuntu-24.04` 并直接进入仓库根目录。需要时也可传入其他发行版名称（不含空格，详情见 `--help`）；需要多个 WSL 终端时，可在另一个 Windows 终端中再次运行。脚本只负责打开 Ubuntu 终端，不映射 USB、不启动 Agent，也不发送速度命令。已经在 Ubuntu 终端里且已进入仓库根目录时，可从第 2 步开始。
+
+   测试结束、确认小车已停稳或断电并保存地图/配置后，可在 Windows 仓库根目录执行 `scripts\stop_ubuntu.bat` 关闭 WSL。默认只针对 `Ubuntu-24.04`，先显示警告并要求输入 `y`；`-y` 跳过确认，`--help` 查看其他发行版与用法。它执行 `wsl --terminate`，会强制结束该发行版中全部终端、节点和进程，不是正常关机或急停，也不会替你发零速度、停车或保存工作；不要用它替代上面和下方要求的收尾步骤。
 
 2. **Windows：另开 PowerShell，映射小车 USB 到 WSL**
 
@@ -104,6 +106,20 @@
 电池信息由固件发布到 `/battery_state`（`sensor_msgs/msg/BatteryState`）。状态脚本显示电量百分比、电压、电源状态和健康状态，电量不高于 20% 时给出警告。若没有数据，先确认 Agent 已连接且该话题存在；话题名不同可用 `--battery-topic <话题>` 指定。
 
 需要理解每个环节或脚本失败时，按[每日 runbook](docs/runbooks/leap-ros2-daily.md)执行手动流程：清场 → 开 WSL → `usbipd list/attach` → 确认串口 → 启动 Agent → 发零速度 → 测试。
+
+### 低速键盘遥控快捷入口（2027-01-01 深夜补齐）
+
+先按每日 runbook 清场，只保留一个可信速度源，并让 Agent/底盘就绪；需要看地图时先启动 bringup 和 mapping。然后在仓库根目录的 WSL 终端运行：
+
+```bash
+bash scripts/start_teleop.sh
+bash scripts/start_teleop.sh --speed 0.1 --turn 0.4
+bash scripts/start_teleop.sh --help
+```
+
+`start_teleop.sh` 每次重新加载 `/opt/ros/jazzy/setup.bash` 与所选工作空间的 `install/setup.bash`，确认 ROS 发行版、包与可执行文件后，在前台启动已安装的 `teleop_twist_keyboard` 并透传退出码。默认 `speed=0.15 m/s`、`turn=0.5 rad/s`；可用 `--speed`、`--turn`、`--ws`、环境变量 `TELEOP_SPEED`、`TELEOP_TURN`、`LEAP_ROS_WS` 覆盖；`--` 后的参数追加到预设 ROS 参数后。它不启动或停止 Agent、bringup、SLAM、Nav2，也不检查 `/leap_ros` 是否在线。
+
+节点启动后按 `i/j/k/l` 等键移动，空白键或 `k` 停车；持续按键会持续发布速度。先架空或确认地面安全、低速短时；离开前先按 `k` 或空格发零速度并观察小车停稳，再 `Ctrl+C`。脚本已通过 WSL `bash -n`、真实 WSL 的包可见性检查和 69 项隔离模拟；**尚未用该封装实车驱动小车**。等价的已安装包手动入口是 `ros2 run teleop_twist_keyboard teleop_twist_keyboard --ros-args -p speed:=0.15 -p turn:=0.5`；详见[每日 runbook 第 11.5.2 节](docs/runbooks/leap-ros2-daily.md)和[本次记录](docs/journal/2027-01-01-teleop-wrapper-and-stop-ubuntu.md)。
 
 ### 机器人 bringup、完整 TF 与感知（2026-12-29 更新）
 
@@ -175,10 +191,10 @@ ros2 launch chuyun_navigation2 slam_toolbox_mapping.launch.py
 
 ```bash
 bash scripts/start_rviz2.sh -d ~/physical-ai-lab/config/leap_slam.rviz
-ros2 run teleop_twist_keyboard teleop_twist_keyboard --ros-args -p speed:=0.15 -p turn:=0.5
+bash scripts/start_teleop.sh   # 低速键盘遥控，默认 speed=0.15、turn=0.5；先确认这是唯一速度源
 ```
 
-RViz2 固定坐标系 `map`、Frame Rate 10，显示 RobotModel/TF/Map/LaserScan，Map 用 Transient Local、Reliable，LaserScan 用 Reliable。开始时通过映射（例如 `-f map`）打开地图，在清场、低速、软障碍且能立即物理断电的条件下走图，结束后关闭 RViz2。已保存并核对 `maps/leap_lab_v1.yaml`（`resolution: 0.050`、`origin: [-0.894, -1.225, 0]`、trinary、阈值 0.65/0.196）、`maps/leap_lab_v1.pgm`（P5、126×186、max 255）和 `config/leap_slam.rviz`。实际保存命令/原始日志没有归档；地图还未通过重启后的 `map_server` 加载验证初始定位与一致性。交接提到的 `start_teleop.sh` 经检查并不存在，先用上面的 `ros2 run`，不要编造成已归档脚本。详细经过和证据边界见[实车建图与存图记录](docs/journal/2027-01-01-slam-map-save-and-rviz.md)与[每日 runbook 第 11 节](docs/runbooks/leap-ros2-daily.md)。
+RViz2 固定坐标系 `map`、Frame Rate 10，显示 RobotModel/TF/Map/LaserScan，Map 用 Transient Local、Reliable，LaserScan 用 Reliable。开始时通过映射（例如 `-f map`）打开地图，在清场、低速、软障碍且能立即物理断电的条件下走图，结束后关闭 RViz2。已保存并核对 `maps/leap_lab_v1.yaml`（`resolution: 0.050`、`origin: [-0.894, -1.225, 0]`、trinary、阈值 0.65/0.196）、`maps/leap_lab_v1.pgm`（P5、126×186、max 255）和 `config/leap_slam.rviz`。实际保存命令/原始日志没有归档；地图还未通过重启后的 `map_server` 加载验证初始定位与一致性。当初完成这轮建图时使用了 `ros2 run teleop_twist_keyboard ...` 手动入口；`start_teleop.sh` 是 2027-01-01 深夜补齐的封装，尚未用于实车走图验证。详细经过和证据边界见[实车建图与存图记录](docs/journal/2027-01-01-slam-map-save-and-rviz.md)与[每日 runbook 第 11 节](docs/runbooks/leap-ros2-daily.md)。
 
 **下一步 P3 / Nav2（尚未启动验证）**：停止 tmux 的 `mapping` 窗口（`Ctrl+C`），确认单套 Agent/bringup 和可信速度源；用 `chuyun_navigation2/navigation2.launch.py` 加载 `~/physical-ai-lab/maps/leap_lab_v1` 并启动 Nav2（具体 launch 参数未归档，先核对用法）；运行上面的 `start_rviz2.sh -d ...` 打开已保存配置；在 RViz2 用 `2D Goal Pose` 发目标，记录路径、代价地图、恢复行为、定位漂移、规划失败、TF 延迟和 `/cmd_vel` 冲突。地图保存成功不等于重载、定位、导航或 M1.6 全部通过。
 
@@ -207,11 +223,13 @@ physical-ai-lab/
 ├── STATUS.md                         # 当前进度、环境、下一步和待确认问题
 ├── scripts/
 │   ├── start_ubuntu.bat              # Windows：启动 Ubuntu（WSL）并进入仓库根目录
+│   ├── stop_ubuntu.bat               # Windows：确认后强制终止指定 WSL 发行版（隔离模拟验证）
 │   ├── attach_leap_usb.bat           # Windows：映射小车 USB 到默认 WSL
 │   ├── start_agent.sh                # WSL：检查串口并启动 micro-ROS Agent
 │   ├── start_leap_bringup.sh         # WSL：加载 ROS 2 与 leap_ros_ws，前台启动 chuyun_bringup
 │   ├── start_leap_stack.sh           # WSL：tmux 启动 Agent、bringup、SLAM mapping（本地模拟验证）
 │   ├── start_rviz2.sh                # WSL：重新加载并校验环境，前台启动 RViz2（已实机显示 RobotModel）
+│   ├── start_teleop.sh               # WSL：加载环境后低速键盘遥控（隔离模拟验证）
 │   ├── check_leap_status.sh          # WSL：只读查看串口、Agent、话题与电池
 │   └── move.sh                       # WSL：限时发布 /cmd_vel 快捷点动并尝试补零
 ├── config/
@@ -235,7 +253,8 @@ physical-ai-lab/
 │   │   ├── 2026-12-29-bringup-tf-odom-scan.md       # bringup、完整 TF 与感知链路记录
 │   │   ├── 2026-12-29-obstacle-stop-minimal-loop.md # 最小避障闭环实车基本验证
 │   │   ├── 2027-01-01-slam-mapping-link.md          # 上午：SLAM 建图最小链路与路径兼容修复
-│   │   └── 2027-01-01-slam-map-save-and-rviz.md     # 晚间：RViz2 修复、阈值调优、实车走图/回环与存图
+│   │   ├── 2027-01-01-slam-map-save-and-rviz.md     # 晚间：RViz2 修复、阈值调优、实车走图/回环与存图
+│   │   └── 2027-01-01-teleop-wrapper-and-stop-ubuntu.md # 深夜：键盘遥控封装与关闭 Ubuntu 脚本
 │   └── templates/
 │       └── session-log.md            # 实验与踩坑记录模板
 ├── .gitattributes
