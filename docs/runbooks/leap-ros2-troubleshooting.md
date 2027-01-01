@@ -2,7 +2,7 @@
 
 > 原则：**先分层，再下结论。** ESP32 负责实时反射，上位机负责 ROS 2 决策。不要因为上层 Topic 没数据就重装整套环境。
 >
-> 最近更新：2026-12-29（`chuyun_bringup` 的预置 EKF 已补齐 TF，更新 `/odom` 缺变换条目；补充 RViz2 TF“管子”观察与仍未验收的边界）。
+> 最近更新：2027-01-01（SLAM 最小建图链路已打通；新增建图 launch 硬编码路径错误、`/map`/RViz QoS 与 `start_leap_stack.sh` 的 tmux 启动排查。此前 2026-12-29 已记录预置 EKF 补齐 TF、RViz2 TF“管子”观察和最小避障闭环的基本响应；完整导航与地图验收边界不变）。
 >
 > 相关文档：[每日 runbook](leap-ros2-daily.md) · [环境记录](<../setup/environment.md>) · [新电脑重建手册](<../setup/rebuild-wsl2-ros2-jazzy.md>) · [项目状态](<../../STATUS.md>)
 
@@ -251,16 +251,16 @@ Invalid frame ID "odom" ... frame does not exist
 
 - `~/leap_ros_ws/chuyun_bringup/launch/chuyun_bringup.launch.py` 已实测启动，包含 `display.launch.py`、`ekf_input_adapter`、`ekf_filter_node`（`robot_localization`，融合轮式里程计 + IMU）、`gamepad_node`、`joy_teleop_node`。无手柄时手柄节点重连不影响核心 TF。
 - 启动后 `view_frames` 已见 `odom → base_footprint`（约 29 Hz，EKF 发布）→ `base_link` → 轮子、`laser_frame`、`imu_link` 等传感器。`/odom` 的 `echo --once` 有 pose/twist（消息头 `frame_id: odom`、`child_frame_id: base_link`）；`/scan` 约 10 Hz、`frame_id: laser_frame`，字段合理。因此早期“缺 `odom` 动态 TF”的阻塞已经解除，不需要再自写 TF 节点。
-- **仍未确认/验收**：完整 Nav2 在修复后没有正式复跑通过的报告；不能写成全部报错已在导航中消失或可点到点导航。最小闭环已由 `obstacle_stop.py` 实车基本验证前方近场触发后退、障碍移开后停止，但这是硬编码、仅前向的反应式动作，不等同于完整避障或 M1.8 全部过关；SLAM、原始与融合 EKF 对比、IMU 独立数据/安装外参、长期稳定性仍在进行。
+- **仍未确认/验收**：完整 Nav2 在修复后没有正式复跑通过的报告；不能写成全部报错已在导航中消失或可点到点导航。最小闭环已由 `obstacle_stop.py` 实车基本验证前方近场触发后退、障碍移开后停止，但这是硬编码、仅前向的反应式动作，不等同于完整避障或 M1.8 全部过关；原始与融合 EKF 对比、IMU 独立数据/安装外参、长期稳定性仍在进行。2027-01-01 的 SLAM 最小链路由 `chuyun_navigation2` 建图 launch 启动 `slam_toolbox` 后已出现 `/map` 与 `map → odom`，这进一步解除了建图侧“没有 `map → odom`”的前置问题，但不代表地图质量/保存/重载或完整 Nav2 已验收，见下方第 19、20 条。
 
 **现在怎么排查**：
 
 1. **先确认你启动的是 bringup，而不是只有模型描述**：在 `~/microros_ws` 或新终端中加载 `/opt/ros/jazzy/setup.bash` 与 `~/leap_ros_ws/install/setup.bash`，运行 `ros2 launch chuyun_bringup chuyun_bringup.launch.py`。单独 `display.launch.py` 只见模型树；不要同时再跑一份 bringup、`robot_state_publisher` 或 EKF 造成重复发布。
 2. **只读核查 TF 与 Topic**：加载同一覆盖层后运行 `ros2 run tf2_tools view_frames`，确认有完整链且没有多个发布者争抢；`ros2 topic echo /odom --once` 检查 pose/twist，`ros2 topic echo /scan --once` 检查字段。`/odom` 是 `nav_msgs/Odometry` 位姿/速度消息，不是可直接当作 TF 的格式；可用 `ros2 topic info /odom -v` 核对其实际发布者，不要为补齐 TF 自写重复节点。
 3. **仍报错时不要假定“多发 TF 就行”**：先记录 launch 终端日志、`ros2 node list`、`ros2 topic info /odom -v`、`ros2 topic info /tf -v` 与 `view_frames` 的时间戳，确认 bringup 是否仍在运行、是否加载了正确 install 覆盖层、是否有多个发布者/不同 ROS_DOMAIN_ID 或残留进程。具体其他根因未归档，不编造修复记录。
-4. **恢复完整导航前**：最小“前方 ±30°、30 cm 内触发低速后退，障碍移开后停止”的基本响应已于 2026-12-29 实车验证；先按[每日 runbook 第 10 节](leap-ros2-daily.md)补齐 M1.8 的过关证据与安全边界，再正式低速验证 SLAM/Nav2，检查生命周期节点、TF、costmap 和恢复行为；不要用反复重启或先调导航参数掩盖其他层级问题。
+4. **继续 SLAM 与导航的顺序**：最小建图链路已按[每日 runbook 第 11 节](leap-ros2-daily.md)单独打通；保持低速清场，先获取可用地图、保存并验证重启加载，再进入完整 Nav2 的生命周期、TF、costmap、失败恢复验证。M1.8 的量化、重复性与安全缺口仍按第 10 节独立补齐，不因 SLAM 有输出而勾销；仍须避免用反复重启或先调导航参数掩盖层级问题。
 
-命令、层次与安全说明见[每日 runbook 第 9、10 节](leap-ros2-daily.md)；经过见 [2026-12-29 bringup 记录](../journal/2026-12-29-bringup-tf-odom-scan.md)、[最小避障闭环记录](../journal/2026-12-29-obstacle-stop-minimal-loop.md)和[2026-12-26 记录](../journal/2026-12-26-first-motion-and-static-tf.md)。本条区分“早期缺失阻塞已解除”“最小闭环基本响应已实车验证”与“完整导航/M1.8 全部过关未验收”。
+命令、层次与安全说明见[每日 runbook 第 9、10、11 节](leap-ros2-daily.md)；经过见 [2026-12-29 bringup 记录](../journal/2026-12-29-bringup-tf-odom-scan.md)、[最小避障闭环记录](../journal/2026-12-29-obstacle-stop-minimal-loop.md)、[2026-12-26 记录](../journal/2026-12-26-first-motion-and-static-tf.md)和 [2027-01-01 SLAM 记录](../journal/2027-01-01-slam-mapping-link.md)。本条区分“早期缺失阻塞已解除”“最小闭环基本响应已实车验证”“建图最小链路已打通”与“地图验收/完整导航/M1.8 全部过关未验收”。
 
 ### 17. RViz2 同时勾选 TF 后模型变成“管子”
 
@@ -280,6 +280,38 @@ Invalid frame ID "odom" ... frame does not exist
 2. 若没有日志，先核对 `/scan` 是否仍在发布、前方障碍是否进入 ±30° 与 30 cm 内；节点用 `BEST_EFFORT` 订阅，忽略超出 `range_min`/`range_max` 或非有限的读数。雷达前向是交接实测确认的，原始扇区映射/安装外参仍未归档，不能只凭实物朝向猜测。
 3. 若日志命中但轮子未按预期动作，先物理断电，再查旧 publisher、`/cmd_vel` 发布者与微 ROS/硬件链路，不要叠加新的运动命令或先改雷达参数。方向、停止或刹车距离异常时，停止继续实车试验，记录时间戳、日志和现场条件后再定位。
 4. **安全边界**：它只监测正前方，后退时不看车后；无有效前向读数就直接返回，没有独立扫描丢失告警/watchdog（最后的 `back_until` 到期仍会发零）。`Ctrl+C` 的 `finally` 只尽力补发一次零速度，强杀、断电或通信异常都不保证生效。出现异常运动先切断电源；完整经过、代码边界和待补测试见[最小避障闭环记录](../journal/2026-12-29-obstacle-stop-minimal-loop.md)。
+
+### 19. 建图 launch 报 `Source SLAM Toolbox required`（作者硬编码 `/root/slam_ws`）
+
+**现象**：已经能启动 `chuyun_bringup`，但启动 `chuyun_navigation2` 的 `slam_toolbox_mapping.launch.py` 时出现：
+
+```text
+RuntimeError: Source SLAM Toolbox required; source /root/slam_ws/install/local_setup.bash
+```
+
+**已定位原因（2027-01-01）**：launch 中检查逻辑把期望的 SLAM Toolbox 安装前缀写死为 `/root/slam_ws/install/slam_toolbox`，并与 `get_package_prefix('slam_toolbox')` 的真实路径比较；当前机器 `slam_toolbox` 不在作者的本机路径，所以即使本机有 SLAM Toolbox 也会抛错。这不是“必须把包复制到 `/root/slam_ws`”的证据，也不是 `/cmd_vel`、串口或雷达硬件故障。
+
+**处理**：
+
+1. 确认 `~/leap_ros_ws` 下已经构建 `chuyun_navigation2` 并重新加载覆盖层。如果报的是 `Package 'slam_toolbox' not found` 或 launch 文件不存在，先按环境/缺包问题排查，不要和这条硬编码报错混为一谈。
+2. 交接的实际修复是删除或注释 hardcode 检查。可编辑 `~/leap_ros_ws/install/chuyun_navigation2/share/chuyun_navigation2/launch/slam_toolbox_mapping.launch.py`，或找到当前源码中对应文件修改后执行 `colcon build --packages-select chuyun_navigation2` 并重新 `source install/setup.bash`。本次未归档源码准确位置、上游 commit 或补丁完整 diff。
+3. **只改 install 副本可能被重新构建覆盖，改源码不重建则 install 不会更新。** 重构建、换覆盖层或更新上游后重新检查该段是否还在；长期应向维护者反馈并移除硬编码，不把本机临时补丁当成官方已修复。
+4. 重启后按[每日 runbook 第 11 节](leap-ros2-daily.md)确认 `/slam_toolbox`、`/map` 与 `map → odom`。能启动节点只证明最小链路，不证明地图质量、保存/重载或导航已验收。
+
+经过与证据边界见 [2027-01-01 SLAM 建图链路记录](../journal/2027-01-01-slam-mapping-link.md)。
+
+### 20. SLAM 建图或 `start_leap_stack.sh` 一键 tmux 栈不工作
+
+**先看边界**：`scripts/start_leap_stack.sh` 只是用 tmux 启动 Agent、bringup、mapping 三窗口的便利封装，2027-01-01 只有本地隔离模拟验证，没有整套实机走查；没有 `/map` 或窗口里出现报错时，先按上面的层级排查，不要盲目反复 `--replace` 或改导航参数。出现异常运动一律先切断小车电源，tmux 操作不是急停。
+
+1. **脚本报找不到 tmux**：在 WSL 安装 `sudo apt install -y tmux`（当前实机已有 tmux 3.4，本机未重装验证）。不想安装时用 `bash scripts/start_leap_stack.sh --print` 只打印三个终端的手动命令；打印模式不检查串口或环境，也不会启动任何进程。
+2. **默认拒绝启动，说同名会话已存在**：先用 `tmux ls` 和 `tmux attach -t leap` 查看；可能是旧栈或你自己的任务。优先理解并清理旧窗口，或选另一个 `--session <名称>`。`--replace` 只结束并重建指定同名 tmux 会话；不会停止其它终端或其它会话里的旧 Agent/bringup/mapper/publisher，也不保证车停。不要用它代替清场或物理急停。
+3. **脚本返回了，但看不到数据**：它不等待 healthy，需 `tmux attach -t leap` 后 `Ctrl+b` 再按 `n` / `p` 检查 `agent`、`bringup`、`mapping` 三窗口日志。Agent 窗口等待 `session established`/`participant created`；bringup 确认 TF/`/odom`/`/scan`；mapping 看 launch 报错（例如第 19 条硬编码）。脚本已确认 tmux、安装文件、三个包可见和串口基础条件，但不等于进程成功运行。
+4. **脚本报缺 ROS、安装脚本、包或串口错误**：先在同一个 WSL 中加载脚本默认环境、确认路径、包发现与 `/dev/ttyUSB0` 存在、权限、占用；可用 `--dev`、`--baud`、`LEAP_ROS_WS`、`MICROROS_WS` 指定非默认位置。设好参数不等于允许同时跑两套 Agent 或 bringup；处理好旧进程、串口与权限后再试。
+5. **mapping 窗口在跑但 RViz2 看不到地图**：确认 Fixed Frame 用 `map`、Map 的 QoS 是 `Transient Local`、LaserScan 用 `Best Effort`，并确认 `/slam_toolbox`、`/map`、`map → odom` 实际存在。RViz2 软件渲染负载高时关闭不需要的显示项，仅在图被发布后查看；不要因看不到图就推断节点没启动。
+6. **收尾后要确认进程与小车**：先安全停车、结束速度源和停止 Agent，再考虑 `tmux kill-session -t <会话名>`；结束时检查是否还有残留进程、串口是否释放。`Ctrl+C`/kill-session/关闭 WSL 都不能保证实际停车，异常或不确定时先物理断电。
+
+脚本功能、验证范围与手动命令见[每日 runbook 第 11 节](leap-ros2-daily.md)；原始建图结果见 [SLAM 建图链路记录](../journal/2027-01-01-slam-mapping-link.md)。
 
 ## 不能停车的排查顺序
 

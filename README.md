@@ -6,13 +6,15 @@
 
 **核心原则**：做通最小闭环，再往上叠；先固定流程，再增加能力；每个阶段都要有可验证的产物。
 
-> **当前阶段：路径一 · M1.3 日常操作与安全基线（进行中）＋ M1.4 传感器接入（进行中）＋ M1.8 最小闭环（基本行为已实车验证）**
+> **当前阶段：路径一 · M1.3 日常操作与安全基线（进行中）＋ M1.4 传感器接入（进行中）＋ M1.6 SLAM 建图（进行中，最小链路已打通）＋ M1.8 最小闭环（基本行为已实车验证）**
 >
 > 已打通 WSL2 + ROS 2 Jazzy + micro-ROS 链路，`/cmd_vel` 手动运动和 `scripts/move.sh` 的实车点动（前进、后退、左右转、停车）均已验证。`~/leap_ros_ws` 已构建 `chuyun_bringup` 及依赖并启动：预置 EKF 发布 `odom → base_footprint`（约 29 Hz），`view_frames` 已看到完整 TF 树；`/odom` 有 pose/twist 数据，`/scan` 约 10 Hz、`frame_id: laser_frame`。RViz2 的 RobotModel/TF 也已检查。2026-12-29 的最小闭环实验节点 `experiments/01-leap-ros2/obstacle_stop.py` 已把 `/scan` 接到 `/cmd_vel`：前方 ±30°、30 cm 内触发低速后退，障碍移开后停止，实车确认了后退方向、停车行为和雷达前向对齐。
 >
-> **当前缺口**：最小闭环目前是硬编码的反应式后退保护，仅监测正前方，后退时不看车后；可配置阈值、扫描丢失处理、量化时延/刹停距离、重复测试和失败模式验证尚未完成，因此 M1.8 还未全部过关，更不是完整避障或导航。IMU 独立数据与外参、EKF 对比、SLAM 和 Nav2 正式运行也仍未完成；早先 Nav2 等待 `odom` 的 TF 阻塞已解除，但还不能写成导航已跑通。下一步先补最小闭环的量化证据与安全边界，并补传感器/EKF 证据，再正式验证 SLAM / Nav2。
+> **2027-01-01 SLAM 更新**：已编译 `chuyun_navigation2`，处理了建图 launch 中 `/root/slam_ws/install/slam_toolbox` 的本机硬编码检查，并手动启动 `slam_toolbox_mapping.launch.py`。确认 `/slam_toolbox` 运行，`/map`、`/map_metadata` 等话题发布，`tf2_echo map odom` 观察到 `map → odom`；建图最小链路 `/scan + /odom + TF → slam_toolbox → /map + map → odom` 已打通。新增 `scripts/start_leap_stack.sh` 用 tmux 组织 Agent、bringup、mapping，目前只通过本地模拟验证，尚未用该封装做整套实车走查。
 >
-> 看当前进度：[STATUS.md](STATUS.md)　·　看完整路线：[ROADMAP.md](ROADMAP.md)　·　看最新记录：[最小避障闭环实车基本验证](docs/journal/2026-12-29-obstacle-stop-minimal-loop.md)
+> **当前缺口**：M1.6 目前只到节点、话题和 TF 出现；RViz2 实际看地图/低速遥控走图、地图覆盖与质量、保存到 `~/physical-ai-lab/maps/`、重启加载和长期稳定性都未验收，更不能写成 Nav2 已跑通。最小闭环仍是硬编码的反应式后退保护，仅监测正前方、后退时不看车后；可配置阈值、扫描丢失处理、量化时延/刹停距离、重复测试和失败模式验证未完成，M1.8 未全部过关。IMU 独立数据与外参、EKF 对比也未完成。下一步先在 RViz2 查看 `/map` 与 `/scan`，低速遥控走图、保存并重载地图，再进入 Nav2；同时保留最小闭环量化/安全边界及传感器/EKF 待办。
+>
+> 看当前进度：[STATUS.md](STATUS.md)　·　看完整路线：[ROADMAP.md](ROADMAP.md)　·　看最新记录：[SLAM 建图链路打通](docs/journal/2027-01-01-slam-mapping-link.md)
 
 ## 快速入口
 
@@ -20,6 +22,7 @@
 | --- | --- |
 | 今天要启动、测试或关闭小车 | [LEAP ROS 2 每日 runbook](docs/runbooks/leap-ros2-daily.md) |
 | 用雷达近场触发后退、障碍移开后停车 | [每日 runbook 第 10 节：最小避障闭环](docs/runbooks/leap-ros2-daily.md) |
+| 编译并启动 SLAM、查看 `/map`，或用 tmux 一键拉起 Agent/bringup/mapping | [每日 runbook 第 11 节：SLAM 建图链路](docs/runbooks/leap-ros2-daily.md) |
 | 小车不响应、串口缺失、环境异常 | [故障排查](docs/runbooks/leap-ros2-troubleshooting.md) |
 | 看现在完成了什么、下一步做什么 | [STATUS.md](STATUS.md) |
 | 看三个阶段的进阶规划与过关标准 | [ROADMAP.md](ROADMAP.md) |
@@ -34,7 +37,7 @@
 
 ### 日常基础运动流程（5 个脚本）
 
-> `start_ubuntu.bat` 已在本机 WSL 实测；`move.sh` 已在实车验证五个命令的动作方向和停车。`attach_leap_usb.bat`、`start_agent.sh`、`check_leap_status.sh` 仍为本地/模拟验证，尚未完成整套实车冷启动走查；`move.sh` 的精确位移、时延和长时间稳定性也尚无定量记录。首次在新环境使用仍按每日 runbook 走查。需要启动机器人 bringup（TF、`/odom` 与 `/scan`）时，用下方[快捷脚本](#机器人-bringup完整-tf-与感知2026-12-29-更新)；它已完成本地校验和模拟调用，尚未用该封装实车启动。
+> `start_ubuntu.bat` 已在本机 WSL 实测；`move.sh` 已在实车验证五个命令的动作方向和停车。`attach_leap_usb.bat`、`start_agent.sh`、`check_leap_status.sh` 仍为本地/模拟验证，尚未完成整套实车冷启动走查；`move.sh` 的精确位移、时延和长时间稳定性也尚无定量记录。首次在新环境使用仍按每日 runbook 走查。需要启动机器人 bringup（TF、`/odom` 与 `/scan`）时，用下方[快捷脚本](#机器人-bringup完整-tf-与感知2026-12-29-更新)；它已完成本地校验和模拟调用，尚未用该封装实车启动。需要建图时，手动 `ros2 launch` 已打通链路，也可用[SLAM 一键栈脚本](#slam-建图链路2027-01-01-已打通尚未保存重载地图)；后者仅通过本地模拟验证，未作为实车走查的启动方式。
 
 1. **Windows：启动 Ubuntu（WSL）**
 
@@ -133,7 +136,7 @@ ros2 launch chuyun_bringup chuyun_bringup.launch.py
 - `/scan` 存在，交接报告频率稳定在约 10 Hz、数据正常；`echo --once` 给出 `frame_id: laser_frame`、`angle_min: 0.0`、`angle_max: ~6.2657`、`angle_increment: ~0.01745`、`range_min: ~0.02`、`range_max: 12.0`。
 - RViz2 的 Fixed Frame 设为 `odom` 后，RobotModel 与 TF 可添加，RobotModel 状态正常。添加 TF 时模型一度变成“管子”，取消勾选 TF 后恢复。交接推测为 RViz2 同时渲染的刷新/资源竞争，根因尚未通过性能数据确认；不影响已确认的 TF 数据。需要时只开 TF、把 Frame Rate 调到 10–15、关闭不必要显示项，验证完可关闭 RViz2，减轻 WSL2 软件渲染负载与发热。
 
-**边界与下一步：** 上游预置 EKF 已运行，`/odom` 与 `/scan` 首次实测已有结果，早期 `odom` TF 阻塞已解除；随后最小闭环已获得实车基本验证，见下一节。仍未正式跑通 SLAM 或完整 Nav2；IMU `/imu` 独立数据、安装外参与两传感器 5 分钟稳定验收仍需补证据。完整启动/验证命令、RViz2 观察及未归档项见[每日 runbook 第 9 节](docs/runbooks/leap-ros2-daily.md)和[本次实验记录](docs/journal/2026-12-29-bringup-tf-odom-scan.md)。
+**边界与下一步：** 上游预置 EKF 已运行，`/odom` 与 `/scan` 首次实测已有结果，早期 `odom` TF 阻塞已解除；随后最小闭环已获得实车基本验证，见下一节。2027-01-01 又在此前提前打通 SLAM mapping 最小链路，见下文 SLAM 一节；地图质量、保存/重载、正式 Nav2，以及 IMU `/imu` 独立数据、安装外参与两传感器 5 分钟稳定验收仍需补证据。完整启动/验证命令、RViz2 观察及未归档项见[每日 runbook 第 9 节](docs/runbooks/leap-ros2-daily.md)和[本次实验记录](docs/journal/2026-12-29-bringup-tf-odom-scan.md)。
 
 ### 最小避障闭环（2026-12-29 实车基本验证）
 
@@ -149,6 +152,42 @@ python3 experiments/01-leap-ros2/obstacle_stop.py
 
 **不要把这次基本验证当作安全认证。** 节点参数目前硬编码，只监测前向，后退时车后没有保护；没有独立的 `/scan` 丢失告警或 watchdog，持续有障碍会持续刷新窗口（0.5 秒不是总时长上限）。收到 `Ctrl+C` 后才尽力补一次零速度，进程被强杀或通信/供电异常时不能保证停车，异常先物理断电。运行时不要同时开 `move.sh`、手柄遥操或其他 `/cmd_vel` 发布源。完整行为、示例日志、待补的量测与失败模式见[每日 runbook 第 10 节](docs/runbooks/leap-ros2-daily.md)和[本次实验记录](docs/journal/2026-12-29-obstacle-stop-minimal-loop.md)。
 
+### SLAM 建图链路（2027-01-01 已打通，尚未保存/重载地图）
+
+保持 Agent 与 `chuyun_bringup` 运行，先编译导航包并加载覆盖层：
+
+```bash
+cd ~/leap_ros_ws
+source /opt/ros/jazzy/setup.bash
+source install/setup.bash
+colcon build --packages-select chuyun_navigation2
+source install/setup.bash
+```
+
+然后启动建图：
+
+```bash
+source /opt/ros/jazzy/setup.bash
+source ~/leap_ros_ws/install/setup.bash
+ros2 launch chuyun_navigation2 slam_toolbox_mapping.launch.py
+```
+
+**本机路径兼容修复**：直接启动若报 `RuntimeError: Source SLAM Toolbox required; source /root/slam_ws/install/local_setup.bash`，是上游建图 launch 硬编码要求 `slam_toolbox` 安装前缀为 `/root/slam_ws/install/slam_toolbox`。本机处理是删除/注释当前工作空间中的检查（改 `install` 副本，或改源码后重新 `colcon build`）；当前部署副本已按此启动，但上游源码是否已修、补丁 diff 和干净重建后的重现情况尚未归档，新环境仍需检查。具体命令、定位与边界见[每日 runbook 第 11 节](docs/runbooks/leap-ros2-daily.md)、[故障排查第 19 条](docs/runbooks/leap-ros2-troubleshooting.md)和 [SLAM 建图记录](docs/journal/2027-01-01-slam-mapping-link.md)。
+
+**已实机确认**：`/slam_toolbox` 节点运行；话题含 `/map`、`/map_metadata`、`/odom`、`/odom/ekf_input`、`/odometry/filtered`、`/scan`、`/slam_toolbox/scan_visualization`；`ros2 run tf2_ros tf2_echo map odom` 已观察到 `map → odom`。这只打通了建图数据链路，不等于建图质量、地图保存重载或 Nav2 完成。
+
+**一键启动（仅本地模拟验证）**：若 WSL 中还没有 tmux，先 `sudo apt install -y tmux`，再从仓库根目录运行：
+
+```bash
+bash scripts/start_leap_stack.sh
+tmux attach -t leap        # Ctrl+b 然后 n / p 切换窗口
+tmux kill-session -t leap  # 结束本次 tmux 会话
+```
+
+脚本用 `agent`、`bringup`、`mapping` 三个 tmux 窗口依次启动 Agent、`chuyun_bringup` 与 `slam_toolbox_mapping.launch.py`；默认 `/dev/ttyUSB0`、`921600` baud、会话 `leap`，可用 `--dev`、`--baud`、`--session`、`--replace` 或对应环境变量调整。同名会话已存在时默认拒绝覆盖；`--replace` **只结束指定同名 tmux 会话**，不会停止其他终端中的旧节点，不代表小车已停车。脚本不会发零速度，也不等待进程健康就绪；启动后须 `tmux attach -t leap` 查看三个窗口日志，再用 `move.sh stop` 补零并确认 `/scan`、`/odom`、TF 与 `map → odom`，确保没有额外 `/cmd_vel` 发布源。不想装 tmux 可用 `bash scripts/start_leap_stack.sh --print` 只打印三个终端的手动命令（不检查环境、不启动进程）。详细选项见 `bash scripts/start_leap_stack.sh --help`。该封装通过语法、参数/失败分支与隔离 tmux/模拟 ROS 命令的本地测试（58 项），**尚未实机整套启动**，无原始实车封装日志。
+
+**看图和下一步**：RViz2 的 Fixed Frame 用 `map`，Map 的 QoS 用 `Transient Local`，LaserScan 用 `Best Effort`。在清场、低速、软障碍、可立即物理断电的前提下遥控走一圈，观察地图覆盖与闭环；随后将地图保存到 `~/physical-ai-lab/maps/` 并重新加载验证，再进入 Nav2。保存、重载与实际走图结果尚未归档；WSL2 下 RViz2 验证完可关闭，减轻渲染发热。
+
 ## 项目地图
 
 ```text
@@ -161,6 +200,7 @@ physical-ai-lab/
 │   ├── attach_leap_usb.bat           # Windows：映射小车 USB 到默认 WSL
 │   ├── start_agent.sh                # WSL：检查串口并启动 micro-ROS Agent
 │   ├── start_leap_bringup.sh         # WSL：加载 ROS 2 与 leap_ros_ws，前台启动 chuyun_bringup
+│   ├── start_leap_stack.sh           # WSL：tmux 启动 Agent、bringup、SLAM mapping（本地模拟验证）
 │   ├── check_leap_status.sh          # WSL：只读查看串口、Agent、话题与电池
 │   └── move.sh                       # WSL：限时发布 /cmd_vel 快捷点动并尝试补零
 ├── experiments/
@@ -177,14 +217,15 @@ physical-ai-lab/
 │   │   ├── README.md                 # 实验记录索引
 │   │   ├── 2026-12-26-first-motion-and-static-tf.md # 实车点动与静态 TF 记录
 │   │   ├── 2026-12-29-bringup-tf-odom-scan.md       # bringup、完整 TF 与感知链路记录
-│   │   └── 2026-12-29-obstacle-stop-minimal-loop.md # 最小避障闭环实车基本验证
+│   │   ├── 2026-12-29-obstacle-stop-minimal-loop.md # 最小避障闭环实车基本验证
+│   │   └── 2027-01-01-slam-mapping-link.md          # SLAM 建图链路与路径兼容修复记录
 │   └── templates/
 │       └── session-log.md            # 实验与踩坑记录模板
 ├── .gitattributes
 └── .gitignore
 ```
 
-本仓库保存**计划、决策、操作手册和实验结论**。ROS 工作空间位于 WSL 的 `~/microros_ws`（micro-ROS Agent）和 `~/leap_ros_ws`（机器人描述、bringup 与状态估计等工作空间），它们不是本项目的一部分，避免把构建产物和文档混在一起。当前 `~/leap_ros_ws` 已构建 `leap_interfaces`、`chuyun_description`、`chuyun_bringup` 及其依赖 `chuyun_joy`、`chuyun_joy_teleop`；其余上游包未逐一验证，上游 commit 与原始构建日志尚未归档。
+本仓库保存**计划、决策、操作手册和实验结论**。ROS 工作空间位于 WSL 的 `~/microros_ws`（micro-ROS Agent）和 `~/leap_ros_ws`（机器人描述、bringup、状态估计与导航等工作空间），它们不是本项目的一部分，避免把构建产物和文档混在一起。当前 `~/leap_ros_ws` 已构建 `leap_interfaces`、`chuyun_description`、`chuyun_bringup` 及其依赖 `chuyun_joy`、`chuyun_joy_teleop`，2027-01-01 又构建了 `chuyun_navigation2`；当前部署副本的建图 launch 已处理硬编码检查，但补丁未归档为上游 patch。其余上游包未逐一验证，上游 commit 与原始构建日志尚未归档。
 
 ## 维护约定
 
