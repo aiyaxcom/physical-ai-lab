@@ -2,7 +2,7 @@
 
 > 原则：**先分层，再下结论。** ESP32 负责实时反射，上位机负责 ROS 2 决策。不要因为上层 Topic 没数据就重装整套环境。
 >
-> 最近更新：2027-01-01 晚间（SLAM 建图已随小车移动更新并保存地图，RViz2 RobotModel 已通过 `start_rviz2.sh` 正常显示；新增第 22 条“地图不更新”的触发阈值排障，并更新第 16、19–21 条。此前已记录建图 launch 硬编码路径、`/map`/RViz QoS、`start_leap_stack.sh` 的 tmux 启动及 `start_rviz2.sh` 环境检查误报。Nav2 仍待启动验证，地图质量量化、重载与完整导航验收边界不变）。
+> 最近更新：2027-01-01 更深夜（SLAM 建图已随小车移动更新并保存地图，RViz2 RobotModel 已通过 `start_rviz2.sh` 正常显示；新增第 22 条“地图不更新”的触发阈值排障，并更新第 16、19–21 条。此次把旧 `start_leap_stack.sh` 更名为 `start_leap_mapping.sh`：同名 tmux 会话**默认重建、`--no-replace` 才保留旧会话**；新增 `start_leap_nav2.sh` 预热 Agent/bringup/Nav2 三窗口。二者仅通过 WSL 静态核对与 14 组隔离行为回归，尚未用封装实机启动或验证 Nav2。Nav2 仍待启动验证，地图质量量化、重载与完整导航验收边界不变）。
 >
 > 相关文档：[每日 runbook](leap-ros2-daily.md) · [环境记录](<../setup/environment.md>) · [新电脑重建手册](<../setup/rebuild-wsl2-ros2-jazzy.md>) · [项目状态](<../../STATUS.md>)
 
@@ -300,18 +300,19 @@ RuntimeError: Source SLAM Toolbox required; source /root/slam_ws/install/local_s
 
 经过与证据边界见 [2027-01-01 SLAM 建图链路记录](../journal/2027-01-01-slam-mapping-link.md)。
 
-### 20. SLAM 建图或 `start_leap_stack.sh` 一键 tmux 栈不工作
+### 20. SLAM/Nav2 一键 tmux 栈（`start_leap_mapping.sh` / `start_leap_nav2.sh`）不工作
 
-**先看边界**：`scripts/start_leap_stack.sh` 只是用 tmux 启动 Agent、bringup、mapping 三窗口的便利封装，2027-01-01 只有本地隔离模拟验证，没有整套实机走查；没有 `/map` 或窗口里出现报错时，先按上面的层级排查，不要盲目反复 `--replace` 或改导航参数。出现异常运动一律先切断小车电源，tmux 操作不是急停。
+**先看边界**：`scripts/start_leap_mapping.sh` 和 `scripts/start_leap_nav2.sh` 只是用 tmux 预热三窗口的便利封装；2027-01-01 更深夜只有 WSL 静态核对与隔离行为回归，没有整套实机走查，Nav2 也未真实启动。没有 `/map`、窗口立即退出或导航报错时，先看各窗口日志和下面的层级，不要盲目反复重启、替换会话或改导航参数。出现异常运动一律先切断小车电源，tmux 操作不是急停。
 
-1. **脚本报找不到 tmux**：在 WSL 安装 `sudo apt install -y tmux`（当前实机已有 tmux 3.4，本机未重装验证）。不想安装时用 `bash scripts/start_leap_stack.sh --print` 只打印三个终端的手动命令；打印模式不检查串口或环境，也不会启动任何进程。
-2. **默认拒绝启动，说同名会话已存在**：先用 `tmux ls` 和 `tmux attach -t leap` 查看；可能是旧栈或你自己的任务。优先理解并清理旧窗口，或选另一个 `--session <名称>`。`--replace` 只结束并重建指定同名 tmux 会话；不会停止其它终端或其它会话里的旧 Agent/bringup/mapper/publisher，也不保证车停。不要用它代替清场或物理急停。
+1. **脚本报找不到 tmux**：在 WSL 安装 `sudo apt install -y tmux`（当前实机已有 tmux 3.4，本机未重装验证）。不想安装时用 `bash scripts/start_leap_mapping.sh --print` 只打印三个终端的手动命令；打印模式不检查串口或环境，也不会启动任何进程。
+2. **脚本发现同名会话会先结束再重建**：这是当前默认，不再是“默认拒绝”。运行前先 `tmux ls`／`tmux attach -t leap` 辨认；如果是旧栈，先按安全顺序停稳并停旧进程再启动；如果是别的重要任务，停手，或使用 `--no-replace` 让脚本拒绝启动并保留旧会话。`--replace` 保留为显式兼容选项，与 `--no-replace` 同时出现时后出现者生效。即使重建也只结束指定同名 tmux 会话（两脚本默认都叫 `leap`）；不会停止其它终端或其它会话里的旧 Agent/bringup/mapper/Nav2/publisher，也不保证车停，不能替代清场或物理急停。预检失败不会先杀旧会话；要换名称用 `--session <名称>`，但切换前仍需确认旧栈不会与控制冲突。
 3. **脚本返回了，但看不到数据**：它不等待 healthy，需 `tmux attach -t leap` 后 `Ctrl+b` 再按 `n` / `p` 检查 `agent`、`bringup`、`mapping` 三窗口日志。Agent 窗口等待 `session established`/`participant created`；bringup 确认 TF/`/odom`/`/scan`；mapping 看 launch 报错（例如第 19 条硬编码）。脚本已确认 tmux、安装文件、三个包可见和串口基础条件，但不等于进程成功运行。
 4. **脚本报缺 ROS、安装脚本、包或串口错误**：先在同一个 WSL 中加载脚本默认环境、确认路径、包发现与 `/dev/ttyUSB0` 存在、权限、占用；可用 `--dev`、`--baud`、`LEAP_ROS_WS`、`MICROROS_WS` 指定非默认位置。设好参数不等于允许同时跑两套 Agent 或 bringup；处理好旧进程、串口与权限后再试。
 5. **mapping 窗口在跑但 RViz2 看不到地图**：先用 `bash scripts/start_rviz2.sh -d ~/physical-ai-lab/config/leap_slam.rviz` 在完整 source 的环境加载已保存配置（Fixed Frame `map`，Map `Transient Local`/`Reliable`、LaserScan `Volatile`/`Reliable`）；若手动添加 LaserScan，按 `/scan` 发布端 QoS 选 `Best Effort`。确认 `/slam_toolbox`、`/map`、`map → odom` 实际存在。RViz2 软件渲染负载高时关闭不需要的显示项；不要因看不到图就推断节点没启动。若能在 RViz2 看到地图但小车移动后地图不扩展，先看第 22 条的 slam_toolbox 触发阈值，不要先改 TF、QoS 或 EKF。
 6. **收尾后要确认进程与小车**：先安全停车、结束速度源和停止 Agent，再考虑 `tmux kill-session -t <会话名>`；结束时检查是否还有残留进程、串口是否释放。`Ctrl+C`/kill-session/关闭 WSL 都不能保证实际停车，异常或不确定时先物理断电。
+7. **Nav2 脚本预检报地图或套件错误**：`start_leap_nav2.sh` 默认地图是 `~/physical-ai-lab/maps/leap_lab_v1.yaml`，可用 `--map <路径>` 或 `LEAP_MAP_YAML` 指定；路径会转成绝对路径并按单个 launch 参数传递。检查 tmux、ROS/两个环境、三包、串口与地图存在可读都在任何会话处理之前；缺地图先回到 SLAM 存图并核对路径，不要先用清会话掩盖。它只发送交接草案中的 `ros2 launch chuyun_navigation2 navigation2.launch.py map:=<YAML>`，**该真实参数/启动方式尚未验证**；`nav2` 窗口立即报错时先记录完整日志、核对实际 launch 参数、地图 server、定位/TF 与是否同时残留旧 mapping，不要把这当作“Nav2 已启动成功”。它也不启动 RViz2、不等待 healthy、不发零速度。
 
-脚本功能、验证范围与手动命令见[每日 runbook 第 11 节](leap-ros2-daily.md)；原始建图结果见 [SLAM 建图链路记录](../journal/2027-01-01-slam-mapping-link.md)。
+脚本功能、验证范围与手动命令见[每日 runbook 第 11.6、11.7 节](leap-ros2-daily.md)；本次封装调整见 [mapping 与 Nav2 启动封装记录](../journal/2027-01-01-mapping-nav2-launchers.md)；原始建图结果见 [SLAM 建图链路记录](../journal/2027-01-01-slam-mapping-link.md)。
 
 ### 21. RViz2 报 `package://` 资源失败，或找不到 `rviz2` / `chuyun_description`
 

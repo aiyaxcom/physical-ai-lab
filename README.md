@@ -12,7 +12,7 @@
 >
 > **2027-01-01 晚间 SLAM 更新**：RViz2 的 `package://` mesh 报错已定位为终端没有完整加载 `~/leap_ros_ws/install/setup.bash`；`scripts/start_rviz2.sh` 每次重新 source 两层环境并校验包来源，实机通过封装已正常显示 RobotModel。清理 `slam_toolbox_mapping.launch.py` 的 `/root/slam_ws` 硬编码检查后，进一步把“地图不更新”定位为触发阈值过高：`minimum_travel_distance`、`minimum_travel_heading`、`minimum_time_interval` 调为 0.2，`transform_timeout` 调为 0.5，`map_update_interval` 调为 0.5。重新构建 `chuyun_navigation2` 后 `map → odom` 随小车移动变化，低速走完一圈并回起点附近做回环，地图已保存为 `maps/leap_lab_v1.{pgm,yaml}`，RViz2 配置已保存为 `config/leap_slam.rviz`（提交 `13c00a6`）。
 >
-> **当前缺口与下一步**：一次完整实车建图、回环、存图已有记录，但地图重启重载/一致性、重复建图和地图质量/资源量化仍未验收，不能写成 M1.6 全部过关。M1.7 尚未启动验证，当前唯一主线是 P3：停掉 mapping，用 `chuyun_navigation2/navigation2.launch.py` 加载已保存地图并启动 Nav2，用 `start_rviz2.sh -d ~/physical-ai-lab/config/leap_slam.rviz` 打开 RViz2，再发 `2D Goal Pose` 观察路径、代价地图、恢复行为和失败模式。M1.8 硬编码与安全/量化缺口、M1.4 外参/IMU 与 M1.5 EKF 对比待办保留。交接提到的 `start_teleop.sh` 已于 2027-01-01 深夜补齐为低速键盘遥控封装（隔离模拟验证，见[键盘遥控与关闭 Ubuntu 脚本记录](docs/journal/2027-01-01-teleop-wrapper-and-stop-ubuntu.md)），同时新增关闭 WSL 的 `stop_ubuntu.bat`；两者仍待实车/人工走查。
+> **当前缺口与下一步**：一次完整实车建图、回环、存图已有记录，但地图重启重载/一致性、重复建图和地图质量/资源量化仍未验收，不能写成 M1.6 全部过关。M1.7 尚未启动验证，当前唯一主线是 P3：停掉 mapping，加载已保存地图并启动 Nav2，用 `start_rviz2.sh -d ~/physical-ai-lab/config/leap_slam.rviz` 打开 RViz2，再发 `2D Goal Pose` 观察路径、代价地图、恢复行为和失败模式。2027-01-01 深夜把一键栈脚本按实车操作整理：`start_leap_stack.sh` 更名为 `scripts/start_leap_mapping.sh`，默认重建同名 `leap` 会话、`--no-replace` 可保护旧会话；新增 `scripts/start_leap_nav2.sh` 预热 Agent/bringup/Nav2 三窗口。两个新封装只通过 WSL 静态检查与隔离模拟，**均未启动真实 ROS 栈或实车验证**，见[建图与导航启动封装记录](docs/journal/2027-01-01-mapping-nav2-launchers.md)。M1.8 硬编码与安全/量化缺口、M1.4 外参/IMU 与 M1.5 EKF 对比待办保留。此前补齐的低速键盘遥控 `start_teleop.sh` 与关闭 WSL 的 `stop_ubuntu.bat`（见[键盘遥控与关闭 Ubuntu 脚本记录](docs/journal/2027-01-01-teleop-wrapper-and-stop-ubuntu.md)）仍待实车/人工走查。
 >
 > 看当前进度：[STATUS.md](STATUS.md)　·　看完整路线：[ROADMAP.md](ROADMAP.md)　·　看最新记录：[SLAM 实车建图与存图](docs/journal/2027-01-01-slam-map-save-and-rviz.md)
 
@@ -37,7 +37,7 @@
 
 ### 日常基础运动流程
 
-> `start_ubuntu.bat` 已在本机 WSL 实测；`move.sh` 已实车验证五个命令的动作方向和停车；`start_rviz2.sh` 已实机通过封装正常显示 RobotModel 并用于建图。`attach_leap_usb.bat`、`start_agent.sh`、`check_leap_status.sh`、`start_leap_bringup.sh`、`start_teleop.sh` 仍为本地/模拟验证；`stop_ubuntu.bat` 通过 Windows 隔离模拟和真实 WSL 的不存在发行版错误路径，未对真实 Ubuntu 执行终止；`start_leap_stack.sh` 仅通过本地隔离模拟，尚未整套实车走查。`attach_leap_usb.bat` 的 UAC bind、`start_agent.sh` 真实连接、`check_leap_status.sh` 的实车电池数据、`move.sh` 的定量时长/位移/时延及新脚本的实车走查仍须记录。需要查看已保存地图时用下方 [RViz2 快捷启动脚本](#rviz2-快捷启动2027-01-01-已实机显示-robotmodel) 和 `-d ~/physical-ai-lab/config/leap_slam.rviz`，避免在未加载工作空间的终端中遇到 `package://` 解析失败。
+> `start_ubuntu.bat` 已在本机 WSL 实测；`move.sh` 已实车验证五个命令的动作方向和停车；`start_rviz2.sh` 已实机通过封装正常显示 RobotModel 并用于建图。`attach_leap_usb.bat`、`start_agent.sh`、`check_leap_status.sh`、`start_leap_bringup.sh`、`start_teleop.sh` 仍为本地/模拟验证；`stop_ubuntu.bat` 通过 Windows 隔离模拟和真实 WSL 的不存在发行版错误路径，未对真实 Ubuntu 执行终止；`start_leap_mapping.sh`（更名后的新版）与新增的 `start_leap_nav2.sh` 仅通过 WSL 语法检查、帮助/打印核对和 14 组隔离行为回归（真实隔离 tmux、mock ROS/fuser），尚未整套实车走查。`attach_leap_usb.bat` 的 UAC bind、`start_agent.sh` 真实连接、`check_leap_status.sh` 的实车电池数据、`move.sh` 的定量时长/位移/时延及新脚本的实车走查仍须记录。需要查看已保存地图时用下方 [RViz2 快捷启动脚本](#rviz2-快捷启动2027-01-01-已实机显示-robotmodel) 和 `-d ~/physical-ai-lab/config/leap_slam.rviz`，避免在未加载工作空间的终端中遇到 `package://` 解析失败。
 
 1. **Windows：启动 Ubuntu（WSL）**
 
@@ -196,9 +196,14 @@ bash scripts/start_teleop.sh   # 低速键盘遥控，默认 speed=0.15、turn=0
 
 RViz2 固定坐标系 `map`、Frame Rate 10，显示 RobotModel/TF/Map/LaserScan，Map 用 Transient Local、Reliable，LaserScan 用 Reliable。开始时通过映射（例如 `-f map`）打开地图，在清场、低速、软障碍且能立即物理断电的条件下走图，结束后关闭 RViz2。已保存并核对 `maps/leap_lab_v1.yaml`（`resolution: 0.050`、`origin: [-0.894, -1.225, 0]`、trinary、阈值 0.65/0.196）、`maps/leap_lab_v1.pgm`（P5、126×186、max 255）和 `config/leap_slam.rviz`。实际保存命令/原始日志没有归档；地图还未通过重启后的 `map_server` 加载验证初始定位与一致性。当初完成这轮建图时使用了 `ros2 run teleop_twist_keyboard ...` 手动入口；`start_teleop.sh` 是 2027-01-01 深夜补齐的封装，尚未用于实车走图验证。详细经过和证据边界见[实车建图与存图记录](docs/journal/2027-01-01-slam-map-save-and-rviz.md)与[每日 runbook 第 11 节](docs/runbooks/leap-ros2-daily.md)。
 
-**下一步 P3 / Nav2（尚未启动验证）**：停止 tmux 的 `mapping` 窗口（`Ctrl+C`），确认单套 Agent/bringup 和可信速度源；用 `chuyun_navigation2/navigation2.launch.py` 加载 `~/physical-ai-lab/maps/leap_lab_v1` 并启动 Nav2（具体 launch 参数未归档，先核对用法）；运行上面的 `start_rviz2.sh -d ...` 打开已保存配置；在 RViz2 用 `2D Goal Pose` 发目标，记录路径、代价地图、恢复行为、定位漂移、规划失败、TF 延迟和 `/cmd_vel` 冲突。地图保存成功不等于重载、定位、导航或 M1.6 全部通过。
+**下一步 P3 / Nav2（尚未启动验证）**：先停止 tmux 的 `mapping` 窗口或整个旧栈，确认单套 Agent/bringup 和可信速度源。封装脚本已就绪：`bash scripts/start_leap_mapping.sh` 用于建图，`bash scripts/start_leap_nav2.sh [地图 YAML]` 用于加载地图并启动 Nav2（默认 `~/physical-ai-lab/maps/leap_lab_v1.yaml`；也可用 `--map <路径>` 或 `LEAP_MAP_YAML`）。脚本只预热三窗口，**封装和真实导航都尚未验证**；启动后先 `tmux attach -t leap` 查日志，再另开终端运行 `bash scripts/start_rviz2.sh -d ~/physical-ai-lab/config/leap_slam.rviz`，确认地图/定位/TF 后用 `2D Goal Pose` 发目标，记录路径、代价地图、恢复行为、定位漂移、规划失败、TF 延迟和 `/cmd_vel` 冲突。地图保存成功不等于重载、定位、导航或 M1.6/M1.7 全部通过。
 
-**一键启动栈（仅本地模拟）**：WSL 没有 tmux 时可先 `sudo apt install -y tmux`，再从仓库根目录运行 `bash scripts/start_leap_stack.sh`、`tmux attach -t leap` 查看窗口；脚本依次在 `agent`、`bringup`、`mapping` 窗口启动 Agent、`chuyun_bringup` 与 `slam_toolbox_mapping.launch.py`。可用 `--dev`、`--baud`、`--session`、`--replace`、`--print` 或对应环境变量。`--replace` 只结束指定同名 tmux 会话，不停止其他节点，也不是急停；脚本不发零速度、不等健康就绪，启动后应查看三窗日志并 `bash scripts/move.sh stop`。该封装通过本地隔离模拟 58 项，**尚未整套实车走查**；本次实机建图依据手动 build/launch。
+**一键启动栈（仅静态核对与隔离模拟）**：WSL 没有 tmux 时可先 `sudo apt install -y tmux`，再从仓库根目录运行 `bash scripts/start_leap_mapping.sh`（建图）或 `bash scripts/start_leap_nav2.sh [地图 YAML]`（预热导航），然后用 `tmux attach -t leap` 查看窗口。
+
+- **mapping**：旧 `start_leap_stack.sh` 已更名，三窗口 `agent`、`bringup`、`mapping` 分别启动 Agent、`chuyun_bringup` 和 `slam_toolbox_mapping.launch.py`。支持 `--dev`、`--baud`、`--session`、`--no-replace`、`--replace`、`--print` 与环境变量覆盖；`--replace` 保留为显式兼容选项。
+- **Nav2**：三窗口 `agent`、`bringup`、`nav2`，第三条命令为 `ros2 launch chuyun_navigation2 navigation2.launch.py map:=<地图 YAML>`。地图可写位置参数、`--map <路径>`、`--map=<路径>` 或 `LEAP_MAP_YAML`；默认 `~/physical-ai-lab/maps/leap_lab_v1.yaml`。`--print` 仅打印三终端命令，不检查文件也不启动。
+- **会话替换边界**：两脚本发现同名 tmux 会话时**默认先结束它再重建**；想保留旧会话必须显式 `--no-replace`（冲突则报错，不杀旧会话）。环境、包、串口和地图检查在停止或创建会话之前完成，预检失败不动旧会话。只处理指定同名 tmux 会话，不停止其他终端或会话里的节点，不保证小车停车，也不是急停。
+- **验证范围**：两脚本通过 WSL `bash -n`、帮助与 `--print` 检查，并在独立 tmux socket、mock `ros2`/`fuser` 下通过 14 组隔离行为回归；**未启动真实 ROS 栈、未实车验证**。脚本不发零速度、不等健康就绪，启动后仍须查看三窗口日志并 `bash scripts/move.sh stop`。本次实机建图依据手动 build/launch。
 
 ### RViz2 快捷启动（2027-01-01 已实机显示 RobotModel）
 
@@ -227,7 +232,8 @@ physical-ai-lab/
 │   ├── attach_leap_usb.bat           # Windows：映射小车 USB 到默认 WSL
 │   ├── start_agent.sh                # WSL：检查串口并启动 micro-ROS Agent
 │   ├── start_leap_bringup.sh         # WSL：加载 ROS 2 与 leap_ros_ws，前台启动 chuyun_bringup
-│   ├── start_leap_stack.sh           # WSL：tmux 启动 Agent、bringup、SLAM mapping（本地模拟验证）
+│   ├── start_leap_mapping.sh         # WSL：tmux 启动 Agent、bringup、SLAM mapping（默认重建同名会话）
+│   ├── start_leap_nav2.sh            # WSL：tmux 启动 Agent、bringup、Nav2（隔离模拟验证，未实车）
 │   ├── start_rviz2.sh                # WSL：重新加载并校验环境，前台启动 RViz2（已实机显示 RobotModel）
 │   ├── start_teleop.sh               # WSL：加载环境后低速键盘遥控（隔离模拟验证）
 │   ├── check_leap_status.sh          # WSL：只读查看串口、Agent、话题与电池
@@ -254,7 +260,8 @@ physical-ai-lab/
 │   │   ├── 2026-12-29-obstacle-stop-minimal-loop.md # 最小避障闭环实车基本验证
 │   │   ├── 2027-01-01-slam-mapping-link.md          # 上午：SLAM 建图最小链路与路径兼容修复
 │   │   ├── 2027-01-01-slam-map-save-and-rviz.md     # 晚间：RViz2 修复、阈值调优、实车走图/回环与存图
-│   │   └── 2027-01-01-teleop-wrapper-and-stop-ubuntu.md # 深夜：键盘遥控封装与关闭 Ubuntu 脚本
+│   │   ├── 2027-01-01-teleop-wrapper-and-stop-ubuntu.md # 深夜：键盘遥控封装与关闭 Ubuntu 脚本
+│   │   └── 2027-01-01-mapping-nav2-launchers.md # 更深夜：mapping 更名、Nav2 启动封装与隔离回归
 │   └── templates/
 │       └── session-log.md            # 实验与踩坑记录模板
 ├── .gitattributes

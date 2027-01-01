@@ -2,7 +2,7 @@
 
 > 适用场景：在新电脑上从零重建 Windows + WSL2 上位机环境。
 >
-> 来源：根据 2026-12-26 新电脑实际配置流程总结（最终版 v3）整理；2026-12-29 按实机进展更新第 12 节、速查表与验收清单（`chuyun_bringup`、完整 TF、`/odom`、`/scan` 首次验证）。2027-01-01 先增补 `chuyun_navigation2` 构建、建图 launch 硬编码与最小链路，晚间再更新调低 slam_toolbox 触发阈值、地图随移动更新、一圈建图与保存地图/RViz2 配置、`start_rviz2.sh` 实机显示 RobotModel；同日深夜补齐 `start_teleop.sh`（低速键盘遥控封装，尚未实车）与 `stop_ubuntu.bat`（确认后强制终止指定 WSL 发行版，未真实终止运行中的 Ubuntu），只是日常使用/收尾便利，不改变下一步 Nav2 以及重载、质量量化仍未验收的结论。
+> 来源：根据 2026-12-26 新电脑实际配置流程总结（最终版 v3）整理；2026-12-29 按实机进展更新第 12 节、速查表与验收清单（`chuyun_bringup`、完整 TF、`/odom`、`/scan` 首次验证）。2027-01-01 先增补 `chuyun_navigation2` 构建、建图 launch 硬编码与最小链路，晚间再更新调低 slam_toolbox 触发阈值、地图随移动更新、一圈建图与保存地图/RViz2 配置、`start_rviz2.sh` 实机显示 RobotModel；同日深夜补齐 `start_teleop.sh`（低速键盘遥控封装，尚未实车）与 `stop_ubuntu.bat`（确认后强制终止指定 WSL 发行版，未真实终止运行中的 Ubuntu）；更深夜又把旧 `start_leap_stack.sh` 更名为 `start_leap_mapping.sh`（同名 tmux 会话默认重建、`--no-replace` 保护旧会话），新增 `start_leap_nav2.sh` 预热 Agent/bringup/Nav2 三窗口（仅静态核对与 14 组隔离回归，未实车、未真实启动 Nav2）。这些是日常使用/收尾便利，不改变下一步 Nav2 以及重载、质量量化仍未验收的结论。
 >
 > 相关文档：[环境与重建记录](environment.md) · [每日 runbook](<../runbooks/leap-ros2-daily.md>) · [故障排查](<../runbooks/leap-ros2-troubleshooting.md>) · [项目状态](<../../STATUS.md>)
 
@@ -385,7 +385,7 @@ ros2 topic pub /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.0}, angular: {z:
 | Nav2 报 `odom` 不存在或等待 `base_link` 到 `odom` 超时 | 若只启动描述包则缺 `odom → base_footprint`；2026-12-29 已确认 `chuyun_bringup` 的预置 EKF 提供完整 TF。先按第 12 节确认 bringup 正在运行且未重复发布，查 `view_frames`、`/odom`、日志与发布者；不要自写重复 TF。早期阻塞已解除，但修复后完整 Nav2 尚未正式验收；最小避障基本响应已实车验证，先补 M1.8 过关证据 |
 | 建图 launch 报 `RuntimeError: Source SLAM Toolbox required; source /root/slam_ws/install/local_setup.bash` | 2027-01-01 定位到 `slam_toolbox_mapping.launch.py` 把期望前缀硬编码为 `/root/slam_ws/install/slam_toolbox`。按第 12.6 节删除/注释检查，注意 `install` 副本重建可能被覆盖；当前补丁源码位置未归档。先核对 `chuyun_navigation2` 已构建、环境已加载；缺包报错另查 |
 | 建图节点在跑、小车在动，但 `map → odom` 冻结、地图不更新 | 先查第 12.6 节的 slam_toolbox 触发阈值（本机已定位：慢速走图未达到原阈值）；确认用了修改后的 mapper 参数、重新编译并 source，并核对 `/scan` QoS、TF、时间戳和 `Message Filter dropping ... queue is full` 日志，不要先归咎 EKF |
-| `start_leap_stack.sh` 启动的 tmux 栈看不到 `/map` 或反复失败 | 该脚本仅便利封装、只有本地模拟验证且不等健康就绪；先读故障排查第 20 条与每日 runbook 第 11.6 节。用 tmux 查看各窗口、检查串口和硬编码报错，不把 `--replace` 当清场/急停 |
+| `start_leap_mapping.sh` / `start_leap_nav2.sh` 启动的 tmux 栈看不到数据、窗口退出或反复失败 | 两脚本只是便利封装，仅通过静态核对与隔离回归、不等健康就绪；先读故障排查第 20 条与每日 runbook 第 11.6、11.7 节。确认同名会话默认重建策略，不把重启脚本当清场/急停；Nav2 的 `map:=` 参数与真实 launch 行为尚未验证，先看窗口日志 |
 
 更多日常故障的分层定位见[故障排查](<../runbooks/leap-ros2-troubleshooting.md>)。
 
@@ -433,7 +433,7 @@ colcon build --packages-select chuyun_navigation2
 source install/setup.bash
 ```
 
-交接报告该命令构建成功，当前覆盖层随后能启动建图 launch。晚间修改映射配置后，又以 `source /opt/ros/jazzy/setup.bash && cd ~/leap_ros_ws && source install/setup.bash && colcon build --packages-select chuyun_navigation2 && source install/setup.bash` 同路径重建并重启建图。它是当前工作空间的增量记录，不是干净环境重建：`slam_toolbox` 等依赖的独立安装来源、上游 commit、构建耗时/警告和全部包的安装清单未归档。新机缺 `slam_toolbox` 时要另查安装，不能用修改硬编码替代装包。下文保留手动命令作为理解和回退；本机若已用 tmux，可按[每日 runbook 第 11.6 节](<../runbooks/leap-ros2-daily.md>)使用 `scripts/start_leap_stack.sh`（仅本地模拟，尚未整套实机走查）。
+交接报告该命令构建成功，当前覆盖层随后能启动建图 launch。晚间修改映射配置后，又以 `source /opt/ros/jazzy/setup.bash && cd ~/leap_ros_ws && source install/setup.bash && colcon build --packages-select chuyun_navigation2 && source install/setup.bash` 同路径重建并重启建图。它是当前工作空间的增量记录，不是干净环境重建：`slam_toolbox` 等依赖的独立安装来源、上游 commit、构建耗时/警告和全部包的安装清单未归档。新机缺 `slam_toolbox` 时要另查安装，不能用修改硬编码替代装包。下文保留手动命令作为理解和回退；本机若已用 tmux，可按[每日 runbook 第 11.6 节](<../runbooks/leap-ros2-daily.md>)使用 `scripts/start_leap_mapping.sh`（更深夜新版仅 WSL 静态核对与隔离回归，尚未整套实车走查）。
 
 ### 12.2 启动 bringup（模型 + 预置 EKF + TF）
 
@@ -601,14 +601,16 @@ bash scripts/start_teleop.sh --help
 
 **关闭 WSL 的收尾入口**：全部测试结束后，先按日常 runbook 清场、发零速度、停掉速度源/Agent、确认小车已停稳或断电并保存工作；然后可在 Windows 仓库根目录运行 `scripts\stop_ubuntu.bat`（默认 `Ubuntu-24.04`，会警告并要求输入 `y`，确认已保存可传 `-y`/`--yes`，`--help` 查其他发行版与 `UBUNTU_WSL_DISTRO`）。它仅对指定发行版执行 `wsl --terminate`，不是 `wsl --shutdown`，会立即结束该发行版内全部终端、节点和进程；**不会发零速度、不会保证停车，也不会替你保存，不是正常关机或急停**。通过 47 项 Windows 隔离模拟与真实 WSL 不存在发行版错误路径，尚未真实终止运行中的 Ubuntu。日常用法与完整警告见[键盘遥控与关闭 Ubuntu 脚本记录](../journal/2027-01-01-teleop-wrapper-and-stop-ubuntu.md)。
 
-**一键启动栈的边界**：`scripts/start_leap_stack.sh` 可在 tmux 的 `agent`、`bringup`、`mapping` 三个窗口分别启动当前命令，用法和安全边界见[每日 runbook 第 11.6 节](<../runbooks/leap-ros2-daily.md>)与[故障排查第 20 条](<../runbooks/leap-ros2-troubleshooting.md>)。脚本仅通过隔离模拟测试，尚未整套实机走查；它不替你清旧发布者、换 mapper 配置、发零速度或判定就绪，不能替代上面的手动核对。
+**一键启动栈的边界**：`scripts/start_leap_mapping.sh`（旧 `start_leap_stack.sh` 更名）可在 tmux 的 `agent`、`bringup`、`mapping` 三个窗口分别启动当前命令。更深夜新版同名会话**默认结束重建**，`--no-replace` 拒绝覆盖并保留旧会话；预检先于任何会话处理。用法见[每日 runbook 第 11.6 节](<../runbooks/leap-ros2-daily.md>)与[故障排查第 20 条](<../runbooks/leap-ros2-troubleshooting.md>)。它仅通过 WSL 静态核对与 14 组隔离行为回归，尚未整套实机走查；不替你清其他终端里的旧发布者、换 mapper 配置、发零速度或判定就绪，不能替代上面的手动核对。
+
+**Nav2 预热封装（尚未真实启动）**：停止旧 mapping、确认单套栈后，可用 `bash scripts/start_leap_nav2.sh` 在一个 tmux 会话中创建 `agent`、`bringup`、`nav2` 三窗口，默认地图为 `~/physical-ai-lab/maps/leap_lab_v1.yaml`；也可传 `--map <路径>`、`--map=<路径>` 或 `LEAP_MAP_YAML`。`--print` 只打印命令，不检查文件或启动。脚本发送的是 `ros2 launch chuyun_navigation2 navigation2.launch.py map:=<绝对 YAML 路径>`，这是交接草案，**真实 launch 参数、生命周期与导航结果未验证**；同名 `leap` 默认结束重建，`--no-replace` 才保留旧会话。它只负责预热三窗口，不启动 RViz2、不等 healthy、不发零速度、不会停掉其他终端里的旧进程；窗口报错时先看[每日 runbook 第 11.7 节](<../runbooks/leap-ros2-daily.md>)与[故障排查第 20 条](<../runbooks/leap-ros2-troubleshooting.md>)。详见[启动封装记录](<../journal/2027-01-01-mapping-nav2-launchers.md>)。
 
 ### 12.7 接下来做什么：进入 P3 Nav2 导航
 
-1. **当前唯一主线：加载已保存地图启动 Nav2**。先停掉 tmux 的 `mapping` 窗口（`Ctrl+C`），保留 Agent 与 bringup；用 `chuyun_navigation2/navigation2.launch.py` 加载 `~/physical-ai-lab/maps/leap_lab_v1` 对应地图并启动 Nav2，再用 `bash scripts/start_rviz2.sh -d ~/physical-ai-lab/config/leap_slam.rviz` 启动 RViz2。在 RViz2 用 `2D Goal Pose` 发目标，观察规划路径、代价地图与恢复行为；记录失败模式：定位漂移、规划失败、恢复行为触发、TF 延迟、`/cmd_vel` 冲突。交接未给出已验证的 Nav2 命令全文或 launch 参数，不回填成已实跑；执行前按实际 launch 参数、地图路径和清场情况核对。Nav2 尚未启动验证，早期 `odom` 不存在阻塞已由 bringup/EKF 与建图链路解除。
+1. **当前唯一主线：加载已保存地图启动 Nav2**。先安全停掉 tmux 的 `mapping` 窗口（`Ctrl+C`）并确认没有残留的旧 mapping/其他速度源；可选在清场后运行 `bash scripts/start_leap_nav2.sh` 预热 Agent/bringup/Nav2 三窗口（默认地图 `~/physical-ai-lab/maps/leap_lab_v1.yaml`，仅隔离模拟，真实结果必须现场核对），或清场后手动保留 Agent/bringup、用 `chuyun_navigation2/navigation2.launch.py` 加载同一地图启动 Nav2。再用 `bash scripts/start_rviz2.sh -d ~/physical-ai-lab/config/leap_slam.rviz` 启动 RViz2，在 RViz2 用 `2D Goal Pose` 发目标，观察规划路径、代价地图与恢复行为；记录失败模式：定位漂移、规划失败、恢复行为触发、TF 延迟、`/cmd_vel` 冲突。交接的脚本草案使用 `map:=<YAML路径>`，但没有已验证的 Nav2 启动成功记录，不回填成已实跑；执行前按实际 launch 参数、地图路径、生命周期和清场情况核对。Nav2 尚未启动验证，早期 `odom` 不存在阻塞已由 bringup/EKF 与建图链路解除。
 2. **补齐地图验收**：对 `leap_lab_v1` 做覆盖率/形状/漂移、闭环质量与资源评估，重启后重载 `.yaml`/`.pgm` 验证可用性，再用于 Nav2 定位与点对点导航；不要把“已保存”写成“地图质量已验收”。
 3. **保留并补齐 M1.8 最小安全闭环证据**：`experiments/01-leap-ros2/obstacle_stop.py` 已实车基本验证：`BEST_EFFORT` 订阅 `/scan`，只看正前方 ±30°，最近有效距离小于 30 cm 时以 10 Hz 发布 `/cmd_vel`、以 `-0.10 m/s` 后退并刷新 0.5 秒窗口，障碍移开后停止；确认后退方向、停车与雷达前向对齐。运行与边界见[每日 runbook 第 10 节](<../runbooks/leap-ros2-daily.md>)。参数仍硬编码、仅前向、不看车后、无独立扫描丢失 watchdog；还缺配置化、检测到零速度延迟、实际刹停距离/后退总位移、重复性、误/漏触发、失败模式与退出补零的独立实车证据。先低速、软质障碍、车后净空并可立即断电，不要用手或身体阻挡。
-4. **补感知与启动封装证据**：原始 `/imu` 与 `/odom`/`/odom/ekf_input`/`/odometry/filtered` 的来源和长期稳定性、原始轮式里程计 vs 预置 EKF 定量对比、雷达正前扇区角度映射/安装外参、EKF 频率 30 Hz 的实测偏差；真实串口/车体条件下走查 `start_leap_stack.sh` 的三窗口启动、退出与串口释放；RViz2 性能/渲染竞争根因、参数透传/关闭专项测试与截图归档。交接报告不是原始 rosbag/日志，缺数据不要写成已归档。
+4. **补感知与启动封装证据**：原始 `/imu` 与 `/odom`/`/odom/ekf_input`/`/odometry/filtered` 的来源和长期稳定性、原始轮式里程计 vs 预置 EKF 定量对比、雷达正前扇区角度映射/安装外参、EKF 频率 30 Hz 的实测偏差；真实串口/车体条件下走查新版 `start_leap_mapping.sh` 与 `start_leap_nav2.sh` 的三窗口启动、默认重建/`--no-replace`、退出与串口释放，以及 Nav2 真实 launch/map 参数；RViz2 性能/渲染竞争根因、参数透传/关闭专项测试与截图归档。交接报告不是原始 rosbag/日志，缺数据不要写成已归档。
 
 完整命令边界见[每日 runbook 第 9、10、11 节](<../runbooks/leap-ros2-daily.md>)、[故障排查](<../runbooks/leap-ros2-troubleshooting.md>)、[最小避障闭环记录](<../journal/2026-12-29-obstacle-stop-minimal-loop.md>)、[SLAM 建图链路记录](<../journal/2027-01-01-slam-mapping-link.md>)与 [SLAM 建图与地图保存记录](<../journal/2027-01-01-slam-map-save-and-rviz.md>)；状态见[STATUS](../../STATUS.md) 与 [ROADMAP](../../ROADMAP.md)。
 
@@ -631,6 +633,6 @@ bash scripts/start_teleop.sh --help
 - [x] （2027-01-01 本机 SLAM 基本建图）增量构建 `chuyun_navigation2`，处理建图 launch 硬编码后手动启动并观察最小链路；晚间调低 mapper 阈值、重建并重启后 `map → odom` 随移动变化、地图扩展，低速走一圈并回起点附近闭环，保存 `maps/leap_lab_v1.{pgm,yaml}` 与 `config/leap_slam.rviz`。这是交接报告与已保存文件的基本建图证据，尚无原始 rosbag/日志、质量量化或保存后重载，不能勾为完整 SLAM 验收通过
 - [x] （2027-01-01 本机封装与 GUI 基本检查）新增可执行 `scripts/start_rviz2.sh`；修复 `AMENT_PREFIX_PATH` 精确匹配误报后，通过语法/帮助、真实 WSL 只读预检（到 `exec` 前）与隔离模拟 77 项断言；晚间实机通过封装启动后 RobotModel 正常显示、`package://` mesh 报错消失。尚缺截图、完整参数透传/关闭专项记录与性能数据
 - [x] （2027-01-01 深夜日常封装，仅非实车验证）新增 `scripts/start_teleop.sh`：重新加载环境、校验包与可执行后前台运行 `teleop_twist_keyboard`，默认 `speed=0.15`、`turn=0.5`，通过 WSL 语法/帮助/真实包可见性与 69 项隔离模拟，尚未实车；新增 `scripts/stop_ubuntu.bat`：确认后仅 `wsl --terminate` 指定发行版，47 项 Windows 隔离模拟及真实 WSL 不存在发行版错误路径通过，未真实终止运行中的 Ubuntu。两者不改变 SLAM/Nav2 验收
-- [ ] （在新环境继续验收）确认 `/scan` 正前方扇区与安装外参、原始 `/imu` 的轴向/数值/协方差、至少 5 分钟稳定性、原始轮式里程计与预置 EKF 定量对比；为最小后退/停止节点补配置化、扫描丢失处理、带时间戳的重复测试、检测到零速度的延迟、实际刹停距离/后退总位移、误/漏触发、失败模式与退出补零的独立实车证据；评估并验证重启重载已保存地图、做好清场与低速/急停准备后正式启动 `navigation2.launch.py` 发目标并记录失败模式；完成 `start_leap_stack.sh` 实机三窗口走查；目前不能勾为全部通过
+- [ ] （在新环境继续验收）确认 `/scan` 正前方扇区与安装外参、原始 `/imu` 的轴向/数值/协方差、至少 5 分钟稳定性、原始轮式里程计与预置 EKF 定量对比；为最小后退/停止节点补配置化、扫描丢失处理、带时间戳的重复测试、检测到零速度的延迟、实际刹停距离/后退总位移、误/漏触发、失败模式与退出补零的独立实车证据；评估并验证重启重载已保存地图、做好清场与低速/急停准备后正式启动 `navigation2.launch.py` 发目标并记录失败模式；完成新版 `start_leap_mapping.sh` 与 `start_leap_nav2.sh` 实机三窗口、默认重建/会话保护、地图参数或错误分支及串口释放走查；目前不能勾为全部通过
 
-重建完成后，日常启动、USB 映射和 Agent 启动使用 [README 的最短路径](<../../README.md#小车启动最短路径>) 或[每日 runbook](<../runbooks/leap-ros2-daily.md>)。`scripts/move.sh` 的五个基本命令已于 2026-12-26 实车验证；`scripts/check_leap_status.sh` 只读、`scripts/start_agent.sh`、`start_leap_bringup.sh` 等已有本地测试/修复记录；`start_leap_stack.sh` 通过 58 项隔离模拟但尚未整套实机启动；`start_rviz2.sh` 已修复 AMENT 误报，通过 WSL 只读预检与 77 项隔离回归，并已实机正常显示 RobotModel；2027-01-01 深夜补齐的 `start_teleop.sh` 通过 WSL 静态/包可见性检查与 69 项隔离模拟但尚未实车，`stop_ubuntu.bat` 通过 47 项 Windows 隔离模拟和真实 WSL 不存在发行版错误路径但未真实终止 Ubuntu，仍需实车/人工走查。若在全新环境重建，仍先架空、确认方向和停车条件，不要把这些边界写成全部实车验收。环境事实、镜像踩坑与当前资产摘要见[环境与重建记录](environment.md)。
+重建完成后，日常启动、USB 映射和 Agent 启动使用 [README 的最短路径](<../../README.md#小车启动最短路径>) 或[每日 runbook](<../runbooks/leap-ros2-daily.md>)。`scripts/move.sh` 的五个基本命令已于 2026-12-26 实车验证；`scripts/check_leap_status.sh` 只读、`scripts/start_agent.sh`、`start_leap_bringup.sh` 等已有本地测试/修复记录；`start_leap_mapping.sh` 新版与新增 `start_leap_nav2.sh` 已通过 WSL 语法/帮助/打印核对与 14 组隔离行为回归，但尚未整套实机启动，Nav2 真实 launch 尚未验证；`start_rviz2.sh` 已修复 AMENT 误报，通过 WSL 只读预检与 77 项隔离回归，并已实机正常显示 RobotModel；2027-01-01 深夜补齐的 `start_teleop.sh` 通过 WSL 静态/包可见性检查与 69 项隔离模拟但尚未实车，`stop_ubuntu.bat` 通过 47 项 Windows 隔离模拟和真实 WSL 不存在发行版错误路径但未真实终止 Ubuntu，仍需实车/人工走查。若在全新环境重建，仍先架空、确认方向和停车条件，不要把这些边界写成全部实车验收。环境事实、镜像踩坑与当前资产摘要见[环境与重建记录](environment.md)。

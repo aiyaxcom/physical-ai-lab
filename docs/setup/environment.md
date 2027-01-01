@@ -4,6 +4,8 @@
 >
 > 2027-01-01 深夜新增 `scripts/start_teleop.sh`（重新加载并校验环境后前台启动低速键盘遥控，默认 `speed=0.15 m/s`、`turn=0.5 rad/s`，尚未实车验证）和 `scripts/stop_ubuntu.bat`（Windows 确认后仅对指定发行版执行 `wsl --terminate`，未真实终止运行中的 Ubuntu）。**关闭 WSL 不是正常关机、停车或急停，不会先发零速度或保存工作**；先按安全收尾流程处理，异常先物理断电。详见[键盘遥控与关闭 Ubuntu 脚本记录](<../journal/2027-01-01-teleop-wrapper-and-stop-ubuntu.md>)。
 >
+> 2027-01-01 更深夜：`scripts/start_leap_stack.sh` 更名为 `scripts/start_leap_mapping.sh`，两封装同名 tmux 会话**默认结束重建、`--no-replace` 拒绝覆盖并保留旧会话**，预检在会话处理之前；新增 `scripts/start_leap_nav2.sh` 预热 Agent/bringup/Nav2 三窗口（默认地图 `maps/leap_lab_v1.yaml`）。仅通过 WSL 静态核对与 14 组隔离行为回归，**未启动真实栈或实车验证 Nav2**，详见[启动封装记录](<../journal/2027-01-01-mapping-nav2-launchers.md>)。
+>
 > 相关文档：[新电脑重建手册](rebuild-wsl2-ros2-jazzy.md) · [当前状态](<../../STATUS.md>) · [每日 runbook](<../runbooks/leap-ros2-daily.md>) · [故障排查](<../runbooks/leap-ros2-troubleshooting.md>)
 
 ## 当前环境快照
@@ -32,7 +34,8 @@
 | 激光雷达 | `/scan` 存在、约 10 Hz；`echo --once` 见 `laser_frame`、`angle_min: 0.0`、`angle_max: ~6.2657`、`angle_increment: ~0.01745`、`range_min: ~0.02`、`range_max: 12.0`。`obstacle_stop.py` 已用其前向 ±30° 实车触发后退并确认雷达前向对齐；型号、外参、映射误差与长期稳定性未归档 |
 | 最小避障闭环 | `experiments/01-leap-ros2/obstacle_stop.py`（commit `eb62f9e`）：`BEST_EFFORT` 订阅 `/scan`，正前方 ±30°、30 cm 内以 `-0.10 m/s` 后退并刷新 0.5 秒窗口，障碍移开后发零。实车基本验证后退方向、停止与雷达前向对齐；硬编码、仅前向/无后向保护、无独立扫描 watchdog，量化/重复与完整 M1.8 验收未完成 |
 | SLAM 建图与地图 | 2027-01-01 构建 `chuyun_navigation2`，处理建图 launch 的 `/root/slam_ws/install/slam_toolbox` 硬编码后，先观察到 `/slam_toolbox`、`/map`、`/map_metadata` 与 `map → odom`。晚间确认慢速时触发阈值过高：调整 `minimum_time_interval`→0.2、`transform_timeout`→0.5、`minimum_travel_distance`→0.2、`minimum_travel_heading`→0.2、`map_update_interval`→0.5 后重建 `chuyun_navigation2`；移动时 `map → odom` 更新、地图随车扩展，低速走完一圈并回起点附近做 loop closure，保存 `maps/leap_lab_v1.pgm`（23,451 字节）与 `maps/leap_lab_v1.yaml`（配置 `resolution: 0.050`、`mode: trinary`）。可随移动更新的地图已产出；面积/精度/覆盖等量化、重启重载与长期资源未验收 |
-| 一键 SLAM 启动栈 | `scripts/start_leap_stack.sh`（WSL tmux，默认三个窗口 `agent`、`bringup`、`mapping`，可用 `--dev`/`--baud`/`--session`/`--replace`/`--print`）；本机 `tmux 3.4`。通过隔离模拟 58 项，尚未整套实机启动；不等健康就绪、不发零速度，`--replace` 仅管理同名会话 |
+| 一键 SLAM 建图栈 | `scripts/start_leap_mapping.sh`（由旧 `start_leap_stack.sh` 更名；WSL tmux，默认三个窗口 `agent`、`bringup`、`mapping`，可用 `--dev`/`--baud`/`--session`/`--no-replace`/`--replace`/`--print`）；本机 `tmux 3.4`。预检先于会话处理；同名会话**默认结束重建**，`--no-replace` 拒绝覆盖并保留旧会话（`--replace` 是显式兼容选项）。经 WSL 语法/帮助/打印核对与 14 组隔离行为回归，尚未整套实机启动；不等健康就绪、不发零速度，仅管理同名会话 |
+| 一键 Nav2 预热栈 | `scripts/start_leap_nav2.sh`（WSL tmux，三窗口 `agent`、`bringup`、`nav2`；默认地图 `~/physical-ai-lab/maps/leap_lab_v1.yaml`，位置参数/`--map`/`LEAP_MAP_YAML` 可覆盖；默认会话 `leap`，预检和同名会话策略同建图脚本）。经 WSL 语法/帮助/打印核对与 14 组隔离行为回归，**未启动真实 Nav2、未加载真实地图做导航验证**；`map:=` 传参依据交接草案，真实 launch 参数/lifecycle 未核对。只预热三窗口，不启动 RViz2、不发零速度 |
 | RViz2 快捷启动 | `scripts/start_rviz2.sh`：每次重新 source ROS 2 Jazzy 与 `~/leap_ros_ws/install/setup.bash`，校验 `ROS_DISTRO=jazzy`、`rviz2` 可执行、`ros2 pkg prefix rviz2` 与 `chuyun_description` 包来源后前台 `exec rviz2`；`AMENT_PREFIX_PATH` 仅打印诊断（2027-01-01 修复将其与裸 `install` 精确匹配的误报）；支持 `--ws`、`LEAP_ROS_WS`、`--help`、`--` 与参数透传。已通过真实 WSL 只读预检（到 `exec` 前）及隔离模拟 77 项回归断言；**晚间已实机通过它打开真实 GUI，RobotModel 正常显示且 mesh 报错消失**。只启动显示层，不启动/清理其他节点、不发速度 |
 | IMU 与传感标定 | URDF 有 `imu_link` 等 frame，预置 EKF 配置以 IMU 为输入。2027-01-01 晚间交接报告 `/imu` 约 27–28 Hz、EKF `frequency: 30.0`，`/odom` 约 23–25 Hz；仍缺原始数据/日志与独立验证，型号接口、安装轴向与外参及至少 5 分钟稳定性未归档 |
 
@@ -143,7 +146,7 @@ wsl --install --from-file "<镜像目录>\ubuntu-24.04.wsl" --location "<安装�
 - ROS 工作空间与文档仓库分离：文档在本仓库，Agent 在 `~/microros_ws`，机器人 bringup、描述与状态估计在 `~/leap_ros_ws`。
 - **完整 TF、传感器数据、SLAM 建图存图与导航验收要分开**：上游 `chuyun_bringup` 的预置 EKF 已用轮式里程计 + IMU 发布 `odom → base_footprint`，完整链为 `odom → base_footprint → base_link → 各部件 link`。不要再自写或重复启动 TF 发布者。`slam_toolbox` 已能在小车移动时更新地图并完成一圈建图/存图，但地图质量量化、重启重载、Nav2、完整避障或定位精度尚未验收。
 - 复用预置 EKF 不等于完成 M1.5：参数/输入输出、原始里程计表现、传感器安装轴向外参、融合收益与稳定性仍需证据；雷达 `/scan` 有数据、`obstacle_stop.py` 有基本后退/停止反馈，也不等于完整安全验收或完整避障。M1.8 的量化、重复性与失败边界仍需补齐。SLAM 已完成基本建图并保存地图与 RViz2 配置，下一步进入 P3：用已保存地图启动 Nav2 并在 RViz2 发 `2D Goal Pose`；同时保留 M1.6 质量/重载与 M1.8 安全测试待办，两个验收不能互相替代。
-- 建图 launch 的本机硬编码补丁是部署临时处理：若重构建或换环境，先核对是否仍生效；重装或迁移不能假设上游已修复。`start_leap_stack.sh` 只管理指定 tmux 会话、仅本地模拟验证；不要用它替代清场、健康检查、发零速度或物理急停。`start_rviz2.sh` 只在重新加载并校验的环境前台启动 RViz2，已实机通过它正常显示 RobotModel；它不启动 Agent/bringup/SLAM、不清理其他节点、不发速度，参数透传与关闭流程的专项验收记录仍有限。`start_teleop.sh` 仅前台启动低速遥控节点，启动后即成为 `/cmd_vel` 速度源；必须清场、确认单一可信发布源并保留物理断电条件，先停稳再退出。`stop_ubuntu.bat` 仅强制结束指定 WSL 发行版，不是正常关机、停车或急停，不保证已保存工作或小车停车。
+- 建图 launch 的本机硬编码补丁是部署临时处理：若重构建或换环境，先核对是否仍生效；重装或迁移不能假设上游已修复。`start_leap_mapping.sh` 与 `start_leap_nav2.sh` 只管理指定同名 tmux 会话，新版仅通过静态核对与隔离行为回归，且同名会话默认重建；不要用它们替代清场、健康检查、发零速度或物理急停。`start_rviz2.sh` 只在重新加载并校验的环境前台启动 RViz2，已实机通过它正常显示 RobotModel；它不启动 Agent/bringup/SLAM、不清理其他节点、不发速度，参数透传与关闭流程的专项验收记录仍有限。`start_teleop.sh` 仅前台启动低速遥控节点，启动后即成为 `/cmd_vel` 速度源；必须清场、确认单一可信发布源并保留物理断电条件，先停稳再退出。`stop_ubuntu.bat` 仅强制结束指定 WSL 发行版，不是正常关机、停车或急停，不保证已保存工作或小车停车。
 - 快捷点动已验证的只是基本动作与停车；软件补零不保证实际停车，仍按物理安全底线操作。
 - 小车异常运动先物理断电，再处理软件残留。
 - 启动 Agent 后第一时间发零速度。
@@ -173,7 +176,7 @@ wsl --install --from-file "<镜像目录>\ubuntu-24.04.wsl" --location "<安装�
 - [x] 2027-01-01 RViz2 启动封装：新增 `scripts/start_rviz2.sh`，修复 `AMENT_PREFIX_PATH` 精确匹配误报后，通过语法/可执行/帮助、真实 WSL 只读预检（到 `exec` 前）与隔离模拟 77 项回归断言；晚间实机通过它正常显示 RobotModel，`package://` mesh 报错消失
 - [x] 2027-01-01 深夜日常封装：新增 `scripts/start_teleop.sh`（WSL 语法/可执行、帮助、真实 WSL 包可见性、69 项隔离模拟）与 `scripts/stop_ubuntu.bat`（47 项 Windows 隔离模拟、真实 WSL 不存在发行版错误路径）；仅非实车验证，不改变导航/安全验收
 - [ ] 实车走查 `start_teleop.sh` 的低速方向、停车、持续按键与 `Ctrl+C`；保存工作后人工验证 `stop_ubuntu.bat` 的确认与 `wsl --terminate` 影响，不能以关闭 WSL 代替停车或急停
-- [ ] 继续验收：核对传感器接口/安装外参，补原始 `/imu`、持续稳定性与原始/预置 EKF 对比；为最小后退/停止节点补配置化、带时间戳的重复测试、延迟/实际刹停距离/误漏触发/失败模式；评估已保存地图质量并做保存后重载，同时按当前唯一主线先启动 Nav2（P3）做低速导航验证；另在真实串口/车体条件下走查 `start_leap_stack.sh` 的三窗口启动、退出与串口释放，以及上面的新增遥控/关闭 WSL 脚本；尚不能标为全部通过
+- [ ] 继续验收：核对传感器接口/安装外参，补原始 `/imu`、持续稳定性与原始/预置 EKF 对比；为最小后退/停止节点补配置化、带时间戳的重复测试、延迟/实际刹停距离/误漏触发/失败模式；评估已保存地图质量并做保存后重载，同时按当前唯一主线先启动 Nav2（P3）做低速导航验证；另在真实串口/车体条件下走查新版 `start_leap_mapping.sh` 与 `start_leap_nav2.sh` 的三窗口启动、退出与串口释放（包括默认重建、`--no-replace`、地图缺失/真实 Nav2 launch 参数），以及上面的新增遥控/关闭 WSL 脚本；尚不能标为全部通过
 
 ## 迁移到独立 Ubuntu 主机
 
@@ -199,5 +202,5 @@ wsl --install --from-file "<镜像目录>\ubuntu-24.04.wsl" --location "<安装�
 - LeRobot / GPU 环境（尚未进入路径二）。
 - 完整的环境版本清单 / 锁文件。
 - `move.sh` 的实际时长、位移、响应、重复性与异常停车记录；尚未实车验收的日常脚本（USB 映射、Agent 启动、状态检查、bringup/一键栈/RViz2 的剩余分支，以及新增键盘遥控封装）的实车走查结论；`stop_ubuntu.bat` 的实机交互/终止影响走查，以及 `/battery_state` 的实车电量/电压数据。
-- `~/leap_ros_ws` 上游 commit、原始构建日志/警告脱敏摘要、实际 `view_frames` 图与 TF 各边统计；RViz2 “管子”复现条件/性能/根因，LaserScan 显示、前向角度映射误差和完整外参标定，预置 EKF 参数/输入输出 topic 与融合对比。SLAM 已有地图更新、一圈走图与存图的交接报告及实际 map/config 文件：仍缺原始 rosbag/日志、调参前后定量对比、地图面积/精度/覆盖率/资源数据或实拍截图；保存后重载未完成，`chuyun_navigation2` 补丁源码位置/完整 diff 未归档，重构建后仍需核对。Nav2 尚未启动验证。`start_leap_stack.sh` 的实际三窗口启动/退出/串口释放尚未实机走查。`start_rviz2.sh` 已实机正常显示 RobotModel 并解除 `package://` mesh 报错；详细的参数透传/关闭流程、真实屏幕截图与性能记录未归档，早期只读预检和 77 项模拟断言不替代这次 GUI 成功记录。
+- `~/leap_ros_ws` 上游 commit、原始构建日志/警告脱敏摘要、实际 `view_frames` 图与 TF 各边统计；RViz2 “管子”复现条件/性能/根因，LaserScan 显示、前向角度映射误差和完整外参标定，预置 EKF 参数/输入输出 topic 与融合对比。SLAM 已有地图更新、一圈走图与存图的交接报告及实际 map/config 文件：仍缺原始 rosbag/日志、调参前后定量对比、地图面积/精度/覆盖率/资源数据或实拍截图；保存后重载未完成，`chuyun_navigation2` 补丁源码位置/完整 diff 未归档，重构建后仍需核对。Nav2 尚未启动验证。`start_leap_mapping.sh` 新版与 `start_leap_nav2.sh` 仅通过静态核对与隔离回归，真实三窗口启动/退出/串口释放、地图参数和 Nav2 行为尚未实机走查。`start_rviz2.sh` 已实机正常显示 RobotModel 并解除 `package://` mesh 报错；详细的参数透传/关闭流程、真实屏幕截图与性能记录未归档，早期只读预检和 77 项模拟断言不替代这次 GUI 成功记录。
 - `obstacle_stop.py` 的原始带时间戳日志、完整测试条件（障碍材质、速度档、是否架空/断电措施）、重复次数/成功率、检测→零速度时延、实际刹停/后退总位移、误漏触发、扫描丢失/无效与退出补零的故障演练均未归档；只有三条样例日志和基本方向/停止/前向对齐的交接结论。

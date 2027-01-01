@@ -70,15 +70,15 @@ ros2 run tf2_ros tf2_echo map odom
 - 话题列表包含 `/map`、`/map_metadata`、`/odom`、`/odom/ekf_input`、`/odometry/filtered`、`/scan`、`/slam_toolbox/scan_visualization`。
 - `tf2_echo map odom` 观察到 `map → odom`，且 `/map` 已出现。
 
-### 5. 一键启动封装（本地模拟验证，尚未整套实车走查）
+### 5. 一键启动封装（当日上午旧版记录；更深夜已更名并更新默认策略）
 
-本次根据交接建议新增 `scripts/start_leap_stack.sh`（位于仓库根目录运行），用 tmux 的 `agent`、`bringup`、`mapping` 三个窗口依次启动 Agent、bringup 与上述 SLAM launch：
+当日上午根据交接建议新增 `scripts/start_leap_stack.sh`（位于仓库根目录运行），用 tmux 的 `agent`、`bringup`、`mapping` 三个窗口依次启动 Agent、bringup 与上述 SLAM launch。2027-01-01 更深夜该脚本经 `git mv` 更名为 `scripts/start_leap_mapping.sh`，并改为同名会话默认重建、`--no-replace` 保护旧会话；**当前实际入口、默认行为、测试和未实车边界以[更深夜的启动封装记录](2027-01-01-mapping-nav2-launchers.md)及每日 runbook 第 11.6、11.7 节为准**，下面保留上午旧版的历史记录：
 
 ```bash
 # 仅在 WSL 里还没有 tmux 时需要安装
 sudo apt install -y tmux
 
-bash scripts/start_leap_stack.sh
+bash scripts/start_leap_mapping.sh
 tmux attach -t leap
 
 # 只查看窗口或结束整套会话
@@ -86,10 +86,10 @@ tmux list-windows -t leap
 tmux kill-session -t leap
 ```
 
-- 默认串口 `/dev/ttyUSB0`、波特率 `921600`、tmux 会话 `leap`、工作空间 `~/microros_ws` 与 `~/leap_ros_ws`；可用 `--dev`、`--baud`、`--session`、`LEAP_PORT`、`LEAP_BAUD`、`LEAP_STACK_SESSION`、`MICROROS_WS`、`LEAP_ROS_WS` 和 `LEAP_ROS_SETUP` 调整，完整参数见 `bash scripts/start_leap_stack.sh --help`。
-- 不带 `--replace` 时遇到同名 tmux 会话会拒绝覆盖；`--replace` 只结束指定同名会话，不检查或停止其他终端中的 Agent、bringup、mapping、手柄或 `obstacle_stop.py`，也不会让小车物理停车。脚本只操作指定会话，不发送零速度，也不保证三个进程已健康连接；创建后须 attach 查看日志，连接后再用 `move.sh stop` 补零并确认 `/scan`、`/odom`、TF 与 `map → odom`。
-- 不想用 tmux 时，`bash scripts/start_leap_stack.sh --print` 只打印三个终端的手动命令，不检查串口/工作空间，也不启动进程。
-- **验证范围**：封装脚本通过 `bash -n`、权限设置，以及在隔离 tmux 临时目录和模拟 ROS 命令下进行的本地测试（覆盖帮助、参数、缺工具/工作空间/包、会话已存在与 `--replace`、串口权限、命令下发顺序和失败清理等）；没有用这个封装一次性启动真实三进程，也没有验证真实缺包/串口占用以外的全部运行场景。当天实机链路打通依据的是上文手动构建与启动交接，不是本地模拟测试。
+- 默认串口 `/dev/ttyUSB0`、波特率 `921600`、tmux 会话 `leap`、工作空间 `~/microros_ws` 与 `~/leap_ros_ws`；可用 `--dev`、`--baud`、`--session`、`LEAP_PORT`、`LEAP_BAUD`、`LEAP_STACK_SESSION`、`MICROROS_WS`、`LEAP_ROS_WS` 和 `LEAP_ROS_SETUP` 调整，完整参数见 `bash scripts/start_leap_mapping.sh --help`。
+- **当日上午旧版**不带 `--replace` 时遇到同名 tmux 会话会拒绝覆盖；更深夜已改为默认结束重建，`--no-replace` 才拒绝覆盖并保留旧会话。无论新旧，`--replace` 都不检查或停止其他终端中的 Agent、bringup、mapping、手柄或 `obstacle_stop.py`，也不会让小车物理停车。脚本只操作指定同名会话，不发送零速度，也不保证三个进程已健康连接；创建后须 attach 查看日志，连接后再用 `move.sh stop` 补零并确认 `/scan`、`/odom`、TF 与 `map → odom`。
+- 不想用 tmux 时，`bash scripts/start_leap_mapping.sh --print` 只打印三个终端的手动命令，不检查串口/工作空间，也不启动进程。
+- **验证范围**：当日上午旧版通过 `bash -n`、权限设置与隔离 tmux/模拟 ROS 的本地测试（58 项，覆盖帮助、参数、缺工具/工作空间/包、会话已存在与 `--replace`、串口权限、命令下发顺序和失败清理等）。更深夜更名并加入 Nav2 新脚本后，两入口通过 WSL 静态核对与 14 组隔离行为回归，仍未用封装一次性启动真实三进程，也未验证真实缺包/串口占用或 Nav2 launch 参数；当天实机链路打通依据的是上文手动构建与启动交接，不是本地模拟测试。
 
 ## 观察结果
 
